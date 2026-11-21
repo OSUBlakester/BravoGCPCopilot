@@ -5598,9 +5598,13 @@ Return ONLY valid JSON - no other text before or after the JSON array."""
                 logging.info(f"📊 USER QUERY that triggered LLM [{log_context}]: {user_prompt_content[:500]}")
                 logging.info(f"⚙️ Generation config: {generation_config}")
                 
-                # Use cached base context + pass delta as standard input
+                # Use cached base context + pass delta as standard input.
+                # thinking_config must be set explicitly: Vertex AI context caching is
+                # incompatible with thinking, so we disable it here to avoid 400 errors.
                 _delta_cfg = dict(generation_config or {})
                 _delta_cfg['cached_content'] = cached_content_ref
+                _delta_cfg.setdefault("thinking_config", {"thinking_budget": 0})
+                logging.info(f"📦 Using cached content ref: {cached_content_ref} [{log_context}]")
                 response = await _execute_gemini_call_with_retry(
                     lambda: _gemini_client.aio.models.generate_content(
                         model=_primary_model_name,
@@ -5633,7 +5637,10 @@ Return ONLY valid JSON - no other text before or after the JSON array."""
                 
                 logging.info(f"✅ Successfully generated content using BASE cache + DELTA context [{log_context}].")
             except Exception as e:
-                logging.error(f"Error using cached content [{log_context}]: {e}. Falling back.")
+                logging.error(
+                    f"Error using cached content [{log_context}]: "
+                    f"{type(e).__name__}: {e}. cache_ref={cached_content_ref!r}. Falling back."
+                )
                 full_prompt = await build_full_prompt_for_non_cached_llm(
                     account_id,
                     aac_user_id,
@@ -5675,6 +5682,7 @@ Return ONLY valid JSON - no other text before or after the JSON array."""
                     
                     _new_delta_cfg = dict(generation_config or {})
                     _new_delta_cfg['cached_content'] = cached_content_ref
+                    _new_delta_cfg.setdefault("thinking_config", {"thinking_budget": 0})
                     response = await _execute_gemini_call_with_retry(
                         lambda: _gemini_client.aio.models.generate_content(
                             model=_primary_model_name,
@@ -5721,7 +5729,10 @@ Return ONLY valid JSON - no other text before or after the JSON array."""
                     llm_response_json_str = await _generate_gemini_content_with_fallback(full_prompt, generation_config, account_id, aac_user_id)
                     
             except Exception as warmup_error:
-                logging.error(f"Cache warmup failed [{log_context}]: {warmup_error}. Using full prompt fallback.")
+                logging.error(
+                    f"Cache warmup/cached-call failed [{log_context}]: "
+                    f"{type(warmup_error).__name__}: {warmup_error}. Using full prompt fallback."
+                )
                 full_prompt = await build_full_prompt_for_non_cached_llm(
                     account_id,
                     aac_user_id,
