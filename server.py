@@ -787,6 +787,15 @@ async def service_worker():
 async def favicon():
     return FileResponse(os.path.join(static_file_path, "favicon.ico"))
 
+@app.get("/robots.txt", include_in_schema=False)
+async def robots_txt():
+    # Block all crawlers from the app subdomain; the marketing site at
+    # talkwithbravo.com (separate domain/server) manages its own robots.txt.
+    return Response(
+        content="User-agent: *\nDisallow: /\n",
+        media_type="text/plain",
+    )
+
 @app.get("/avatar-selector")
 async def avatar_selector():
     """Serve the avatar selector page"""
