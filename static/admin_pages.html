@@ -40,6 +40,24 @@
     .btn-list-edit:hover { background:#dbeafe; }
     .btn-list-del { padding:3px 9px; background:#fff1f2; color:#e11d48; border:1px solid #fecdd3; border-radius:4px; font-size:0.75rem; cursor:pointer; }
     .btn-list-del:hover { background:#ffe4e6; }
+    .btn-list-copy { padding:3px 9px; background:#f0fdf4; color:#16a34a; border:1px solid #bbf7d0; border-radius:4px; font-size:0.75rem; cursor:pointer; }
+    .btn-list-copy:hover { background:#dcfce7; }
+    /* Copy Button Modal */
+    #copyButtonModal .copy-modal-inner { position:relative; top:10vh; margin:0 auto; max-width:420px; background:#fff; border-radius:12px; box-shadow:0 20px 60px rgba(0,0,0,0.25); padding:1.5rem; }
+    #copyButtonModal h3 { font-size:1rem; font-weight:700; color:#111827; margin:0 0 0.25rem; }
+    #copyButtonModal .copy-modal-sub { font-size:0.85rem; color:#6b7280; margin:0 0 1rem; }
+    #copyButtonModal label { display:block; font-size:0.8rem; font-weight:600; color:#374151; margin-bottom:0.25rem; }
+    #copyButtonModal select { width:100%; padding:7px 10px; border:1px solid #d1d5db; border-radius:6px; font-size:0.875rem; color:#111827; background:#fff; margin-bottom:1rem; }
+    #copyButtonModal .copy-radio-group { display:flex; flex-direction:column; gap:8px; margin-bottom:1rem; }
+    #copyButtonModal .copy-radio-row { display:flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid #e5e7eb; border-radius:6px; cursor:pointer; }
+    #copyButtonModal .copy-radio-row:hover { background:#f9fafb; }
+    #copyButtonModal .copy-radio-row input[type=radio] { accent-color:#2563eb; flex-shrink:0; }
+    #copyButtonModal .copy-after-select { margin-top:6px; margin-left:26px; width:calc(100% - 26px); padding:5px 8px; border:1px solid #d1d5db; border-radius:5px; font-size:0.825rem; color:#111827; }
+    #copyButtonModal .copy-modal-footer { display:flex; gap:8px; justify-content:flex-end; }
+    #copyButtonModal .copy-btn-primary { padding:7px 18px; background:#2563eb; color:#fff; border:none; border-radius:6px; font-size:0.875rem; font-weight:600; cursor:pointer; }
+    #copyButtonModal .copy-btn-primary:hover { background:#1d4ed8; }
+    #copyButtonModal .copy-btn-secondary { padding:7px 14px; background:#f3f4f6; color:#374151; border:1px solid #d1d5db; border-radius:6px; font-size:0.875rem; cursor:pointer; }
+    #copyButtonModal .copy-btn-secondary:hover { background:#e5e7eb; }
     .btn-row-divider { display:flex; align-items:center; gap:8px; margin:6px 0 2px; pointer-events:none; }
     .btn-row-divider-line { flex:1; height:1px; background:#d1d5db; }
     .btn-row-divider-label { font-size:0.68rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:#9ca3af; white-space:nowrap; }
@@ -2460,6 +2478,49 @@
                 <button id="clearButtonBtn" class="px-4 py-2 bg-gray-500 text-white rounded-md hover:bg-gray-600">Clear Button</button>
                 <button id="cancelButtonEdit" class="px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400">Cancel</button>
                 <button id="saveButtonEdit" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">Save Button</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Copy Button Modal -->
+    <div id="copyButtonModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full hidden" style="z-index:5500;">
+        <div class="copy-modal-inner">
+            <!-- Step 1: Select destination page -->
+            <div id="copyStep1">
+                <h3><i class="fas fa-copy" style="color:#16a34a;margin-right:0.4rem;"></i>Copy Button</h3>
+                <p class="copy-modal-sub">Copying: <strong id="copyBtnLabel"></strong></p>
+                <label for="copyDestPageSelect">Destination Page</label>
+                <select id="copyDestPageSelect"></select>
+                <div class="copy-modal-footer">
+                    <button type="button" id="copyStep1CancelBtn" class="copy-btn-secondary">Cancel</button>
+                    <button type="button" id="copyStep1NextBtn" class="copy-btn-primary">Next <i class="fas fa-arrow-right"></i></button>
+                </div>
+            </div>
+            <!-- Step 2: Select paste position -->
+            <div id="copyStep2" style="display:none;">
+                <h3><i class="fas fa-copy" style="color:#16a34a;margin-right:0.4rem;"></i>Copy Button</h3>
+                <p class="copy-modal-sub">Pasting into: <strong id="copyDestPageLabel"></strong></p>
+                <label>Paste position</label>
+                <div class="copy-radio-group">
+                    <label class="copy-radio-row">
+                        <input type="radio" name="copyPosition" value="first">
+                        <span>First position</span>
+                    </label>
+                    <label class="copy-radio-row">
+                        <input type="radio" name="copyPosition" value="last" checked>
+                        <span>Last position</span>
+                    </label>
+                    <label class="copy-radio-row" id="copyAfterRow">
+                        <input type="radio" name="copyPosition" value="after">
+                        <span>After:</span>
+                        <select id="copyAfterSelect" class="copy-after-select" disabled></select>
+                    </label>
+                </div>
+                <div class="copy-modal-footer">
+                    <button type="button" id="copyStep2CancelBtn" class="copy-btn-secondary">Cancel</button>
+                    <button type="button" id="copyStep2BackBtn" class="copy-btn-secondary"><i class="fas fa-arrow-left"></i> Back</button>
+                    <button type="button" id="copyStep2ConfirmBtn" class="copy-btn-primary"><i class="fas fa-copy"></i> Copy</button>
+                </div>
             </div>
         </div>
     </div>
