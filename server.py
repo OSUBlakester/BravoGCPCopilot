@@ -1883,7 +1883,8 @@ DEFAULT_SETTINGS = {
     "hasLoggedIn": False,
     "regenerate_boards": False,
     "mascot": "buddy",
-    "customMoodOptions": None
+    "customMoodOptions": None,
+    "actionButtonConfig": None
 }
 
 
