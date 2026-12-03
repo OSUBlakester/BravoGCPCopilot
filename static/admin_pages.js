@@ -554,6 +554,13 @@ function _createBtnListRow(btn, allSorted) {
     editBtn.addEventListener('click', (e) => { e.stopPropagation(); openButtonEditor(btn.row, btn.col); });
     actions.appendChild(editBtn);
 
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn-list-copy';
+    copyBtn.textContent = 'Copy';
+    copyBtn.addEventListener('click', (e) => { e.stopPropagation(); openCopyButtonModal(btn); });
+    actions.appendChild(copyBtn);
+
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'btn-list-del';
@@ -2519,6 +2526,189 @@ function _anbProceed(method) {
         openButtonEditor(btn.row, btn.col);
     }
 }
+
+// ── Copy Button Feature ──────────────────────────────────────────────────────
+
+let _copySourceBtn = null;
+let _copyDestPageName = null;
+
+function openCopyButtonModal(btn) {
+    _copySourceBtn = btn;
+    _copyDestPageName = null;
+
+    // Populate destination page dropdown
+    const destSelect = document.getElementById('copyDestPageSelect');
+    destSelect.innerHTML = '';
+    allUserPages.forEach(page => {
+        const opt = document.createElement('option');
+        opt.value = page.name;
+        opt.textContent = page.displayName || page.name;
+        destSelect.appendChild(opt);
+    });
+    // Default to current page
+    if (currentPageData) destSelect.value = currentPageData.name;
+
+    // Show button label
+    const labelEl = document.getElementById('copyBtnLabel');
+    if (labelEl) labelEl.textContent = btn.text || btn.LLMQuery || '[button]';
+
+    // Show step 1, hide step 2
+    document.getElementById('copyStep1').style.display = '';
+    document.getElementById('copyStep2').style.display = 'none';
+
+    document.getElementById('copyButtonModal').classList.remove('hidden');
+}
+
+function _closeCopyButtonModal() {
+    document.getElementById('copyButtonModal').classList.add('hidden');
+    _copySourceBtn = null;
+    _copyDestPageName = null;
+}
+
+function _copyAdvanceToStep2() {
+    const destSelect = document.getElementById('copyDestPageSelect');
+    _copyDestPageName = destSelect.value;
+    if (!_copyDestPageName) return;
+
+    // Label
+    const destPage = allUserPages.find(p => p.name === _copyDestPageName);
+    const destLabel = document.getElementById('copyDestPageLabel');
+    if (destLabel) destLabel.textContent = (destPage && destPage.displayName) || _copyDestPageName;
+
+    // Populate "After" dropdown with destination page's buttons
+    const afterSelect = document.getElementById('copyAfterSelect');
+    afterSelect.innerHTML = '';
+    const destButtons = (destPage && destPage.buttons)
+        ? [...destPage.buttons]
+            .filter(b => b.text || b.LLMQuery || b.targetPage)
+            .sort((a, b2) => a.row !== b2.row ? a.row - b2.row : a.col - b2.col)
+        : [];
+    destButtons.forEach((b, idx) => {
+        const opt = document.createElement('option');
+        opt.value = idx;
+        opt.textContent = b.text || b.LLMQuery || `[${b.targetPage}]`;
+        afterSelect.appendChild(opt);
+    });
+
+    // Disable "After" select if destination page has no buttons
+    const afterRow = document.getElementById('copyAfterRow');
+    const hasButtons = destButtons.length > 0;
+    afterSelect.disabled = true;
+    if (!hasButtons) {
+        afterRow.style.opacity = '0.4';
+        afterRow.style.pointerEvents = 'none';
+        // Reset to "last" if "after" was selected
+        const radios = document.querySelectorAll('input[name="copyPosition"]');
+        radios.forEach(r => { if (r.value === 'last') r.checked = true; });
+    } else {
+        afterRow.style.opacity = '';
+        afterRow.style.pointerEvents = '';
+    }
+
+    // Wire "after" radio to enable/disable the select
+    document.querySelectorAll('input[name="copyPosition"]').forEach(radio => {
+        radio.onchange = () => {
+            afterSelect.disabled = radio.value !== 'after' || !radio.checked;
+            if (radio.value === 'after' && radio.checked) afterSelect.disabled = false;
+        };
+    });
+    // Reset to "last" position each time step 2 opens
+    document.querySelectorAll('input[name="copyPosition"]').forEach(r => { r.checked = r.value === 'last'; });
+    afterSelect.disabled = true;
+
+    document.getElementById('copyStep1').style.display = 'none';
+    document.getElementById('copyStep2').style.display = '';
+}
+
+async function _executeCopyButton() {
+    if (!_copySourceBtn || !_copyDestPageName) return;
+
+    const positionRadio = document.querySelector('input[name="copyPosition"]:checked');
+    const position = positionRadio ? positionRadio.value : 'last';
+
+    const destPage = allUserPages.find(p => p.name === _copyDestPageName);
+    if (!destPage) { alert('Destination page not found.'); return; }
+
+    // Deep clone source button, strip position fields
+    const newBtn = JSON.parse(JSON.stringify(_copySourceBtn));
+    delete newBtn.row;
+    delete newBtn.col;
+
+    // Build sorted button list for destination page
+    const sorted = [...(destPage.buttons || [])]
+        .filter(b => b.text || b.LLMQuery || b.targetPage)
+        .sort((a, b2) => a.row !== b2.row ? a.row - b2.row : a.col - b2.col);
+
+    if (position === 'first') {
+        sorted.unshift(newBtn);
+    } else if (position === 'after') {
+        const afterSelect = document.getElementById('copyAfterSelect');
+        const afterIdx = parseInt(afterSelect.value, 10);
+        sorted.splice(isNaN(afterIdx) ? sorted.length : afterIdx + 1, 0, newBtn);
+    } else {
+        sorted.push(newBtn);
+    }
+
+    // Repack positions
+    sorted.forEach((b, idx) => {
+        b.row = Math.floor(idx / _globalGridColumns);
+        b.col = idx % _globalGridColumns;
+    });
+
+    // Save destination page
+    const savePayload = {
+        originalName: _copyDestPageName,
+        name: destPage.name,
+        displayName: destPage.displayName || destPage.name,
+        scan_pattern: destPage.scan_pattern || 'column',
+        buttons: sorted
+    };
+
+    try {
+        const confirmBtn = document.getElementById('copyStep2ConfirmBtn');
+        if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'Copying…'; }
+
+        const resp = await window.authenticatedFetch('/pages', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(savePayload)
+        });
+
+        if (!resp.ok) throw new Error(await resp.text());
+
+        _closeCopyButtonModal();
+        await loadPages();
+        // Stay on current page
+        if (currentPageData) {
+            selectPage.value = currentPageData.name;
+            await handlePageSelected();
+        }
+        alert(`Button copied to "${destPage.displayName || destPage.name}" successfully.`);
+    } catch (err) {
+        console.error('Copy button error:', err);
+        alert('Failed to copy button. Please try again.');
+        const confirmBtn = document.getElementById('copyStep2ConfirmBtn');
+        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.innerHTML = '<i class="fas fa-copy"></i> Copy'; }
+    }
+}
+
+// Wire up copy modal buttons once DOM is ready
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('copyStep1NextBtn')?.addEventListener('click', _copyAdvanceToStep2);
+    document.getElementById('copyStep1CancelBtn')?.addEventListener('click', _closeCopyButtonModal);
+    document.getElementById('copyStep2BackBtn')?.addEventListener('click', () => {
+        document.getElementById('copyStep1').style.display = '';
+        document.getElementById('copyStep2').style.display = 'none';
+    });
+    document.getElementById('copyStep2CancelBtn')?.addEventListener('click', _closeCopyButtonModal);
+    document.getElementById('copyStep2ConfirmBtn')?.addEventListener('click', _executeCopyButton);
+    // Click backdrop to close
+    document.getElementById('copyButtonModal')?.addEventListener('click', e => {
+        if (e.target === document.getElementById('copyButtonModal')) _closeCopyButtonModal();
+    });
+});
+
+// ── End Copy Button Feature ──────────────────────────────────────────────────
 
 // Fallback: Check if auth context already exists
 if (typeof window.adminContextInitializedByInlineScript !== 'undefined' && window.adminContextInitializedByInlineScript) {
