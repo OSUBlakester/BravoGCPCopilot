@@ -9110,6 +9110,7 @@ class SettingsModel(BaseModel):
     regenerate_boards: Optional[bool] = Field(None, description="Trigger board regeneration on settings save.")
     mascot: Optional[str] = Field(None, description="Mascot character for button images (e.g., 'bobby', 'bonnie', 'buddy').")
     customMoodOptions: Optional[List[Dict[str, str]]] = Field(None, description="Custom list of mood options (name + emoji). Null means use built-in defaults.")
+    actionButtonConfig: Optional[List[Dict[str, Any]]] = Field(None, description="Ordered list of action toolbar buttons with id and enabled flag.")
 
 
     @field_validator('wakeWordInterjection', 'wakeWordName', 'CountryCode', mode='before')
