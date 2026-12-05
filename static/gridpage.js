@@ -4813,6 +4813,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
+    // Initialize location picker
+    initGridLocationPicker();
+
     // Initialize toolbar state on page load
     lockToolbar();
 });
@@ -8388,6 +8391,99 @@ if (!document.getElementById('scanning-styles')) {
     `;
     document.head.appendChild(styleSheet);
 }
+
+// ── Grid Page Location Picker ─────────────────────────────────────────────
+
+function openGridLocationPicker() {
+    stopAuditoryScanning();
+    const modal = document.getElementById('grid-location-modal');
+    if (!modal) return;
+
+    const grid = document.getElementById('gridLocationGrid');
+    const loadingEl = document.getElementById('gridLocationLoading');
+    const errorEl = document.getElementById('gridLocationError');
+
+    grid.innerHTML = '';
+    if (loadingEl) loadingEl.style.display = '';
+    if (errorEl) errorEl.classList.add('hidden');
+    modal.classList.remove('hidden');
+
+    authenticatedFetch('/api/user-current-favorites')
+        .then(resp => {
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.json();
+        })
+        .then(data => {
+            if (loadingEl) loadingEl.style.display = 'none';
+            const favorites = data.favorites || [];
+            if (favorites.length === 0) {
+                grid.innerHTML = '<p style="text-align:center;color:#6b7280;padding:2rem;grid-column:1/-1;">No location favorites have been defined.</p>';
+                return;
+            }
+            favorites.forEach(fav => {
+                const btn = document.createElement('button');
+                btn.className = 'grid-loc-fav-btn';
+                btn.innerHTML = `<div class="grid-loc-fav-icon"><i class="fas fa-location-dot"></i></div><div>${fav.name}</div>`;
+                btn.addEventListener('click', () => _loadGridLocationFavorite(fav));
+                grid.appendChild(btn);
+            });
+        })
+        .catch(err => {
+            if (loadingEl) loadingEl.style.display = 'none';
+            if (errorEl) {
+                errorEl.textContent = 'Error loading favorites. Please try again.';
+                errorEl.classList.remove('hidden');
+            }
+            console.error('Grid location picker error:', err);
+        });
+}
+
+async function _loadGridLocationFavorite(fav) {
+    try {
+        const loadTimestamp = new Date().toISOString();
+        const saveData = {
+            location: fav.location || '',
+            locationLanguageOverride: normalizeLocaleTag(fav.locationLanguageOverride || '') || fav.locationLanguageOverride || '',
+            people: fav.people || '',
+            activity: fav.activity || '',
+            topicTitle: fav.topicTitle || '',
+            focusChapters: fav.focusChapters || '',
+            topicSummary: fav.topicSummary || fav.focusPlotPoints || '',
+            loaded_at: loadTimestamp,
+            favorite_name: fav.name,
+            saved_at: loadTimestamp
+        };
+        const response = await authenticatedFetch('/user_current', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(saveData)
+        });
+        if (response.ok) {
+            closeGridLocationPicker();
+            await loadCurrentLocationLanguageOverride();
+        } else {
+            console.error('Error saving location:', response.status);
+        }
+    } catch (err) {
+        console.error('Error loading location favorite:', err);
+    }
+}
+
+function closeGridLocationPicker() {
+    const modal = document.getElementById('grid-location-modal');
+    if (modal) modal.classList.add('hidden');
+    startAuditoryScanning();
+}
+
+function initGridLocationPicker() {
+    document.getElementById('grid-location-btn')?.addEventListener('click', openGridLocationPicker);
+    document.getElementById('grid-location-close')?.addEventListener('click', closeGridLocationPicker);
+    document.getElementById('grid-location-modal')?.addEventListener('click', e => {
+        if (e.target === document.getElementById('grid-location-modal')) closeGridLocationPicker();
+    });
+}
+
+// ── End Grid Location Picker ──────────────────────────────────────────────
 
 // Add event listener to stop scanning/polling on page unload
 window.addEventListener('beforeunload', () => {
