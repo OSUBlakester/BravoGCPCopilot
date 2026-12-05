@@ -2228,7 +2228,8 @@ CATEGORY_STATIC_POOLS = {
     ],
     "people": [
         'mom', 'dad', 'friend', 'teacher', 'doctor', 'nurse', 'baby', 'brother', 'sister', 'grandma',
-        'grandpa', 'helper', 'therapist', 'caregiver', 'family', 'children', 'aunt', 'uncle', 'cousin', 'boy',
+        'grandpa', 'I', 'me', 'you', 'us', 'we', 'them', 'they', 'he', 'she', 'him', 'her',
+        'helper', 'therapist', 'caregiver', 'family', 'children', 'aunt', 'uncle', 'cousin', 'boy',
         'girl', 'man', 'woman', 'child', 'teenager', 'classmate', 'neighbor', 'coach', 'dentist', 'police',
         'firefighter', 'principal', 'teammate', 'roommate', 'guest', 'visitor', 'parents', 'nephew', 'niece', 'babysitter',
         'nanny', 'assistant', 'guardian', 'godmother', 'godfather', 'pilot', 'driver', 'student', 'soldier', 'son',
