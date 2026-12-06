@@ -25352,6 +25352,14 @@ async def _assign_images_to_tap_config(
             if pool_btns and len(pool_btns) == len(pool):
                 continue  # already correctly populated
             max_on_page = static_rows * grid_cols
+            # Match by label first so images follow their text when words are
+            # inserted/reordered in the pool (index-only matching caused images
+            # from shifted buttons to be inherited by newly inserted words).
+            existing_by_label = {
+                str(b.get('label') or '').strip().lower(): b
+                for b in pool_btns
+                if isinstance(b, dict) and str(b.get('label') or '').strip()
+            }
             existing_by_pool_idx = {
                 b['pool_index']: b
                 for b in pool_btns
@@ -25360,7 +25368,7 @@ async def _assign_images_to_tap_config(
             new_buttons = []
             for idx, word in enumerate(pool):
                 btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action)
-                ex = existing_by_pool_idx.get(idx)
+                ex = existing_by_label.get(str(word).strip().lower()) or existing_by_pool_idx.get(idx)
                 if ex:
                     for preserve in ('image_url', 'custom_audio_file', 'background_color', 'text_color',
                                      'after_selection', 'target_board_id'):
