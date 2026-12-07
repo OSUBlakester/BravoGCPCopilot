@@ -14654,10 +14654,12 @@ async def get_tap_board_activity_report(
                 if label and label.lower() != "home":
                     defined_board_names.add(label.lower())
 
-        # Count clicks for tap entries only, grouping by board (page_name)
+        # Count clicks for tap-style entries, grouping by board (page_name).
+        # Accepts 'tap' (web) and 'flutter' (Flutter tap interface).
+        TAP_SOURCES = {"tap", "flutter"}
         board_click_counts: Counter = Counter()
         for entry in activity_log:
-            if entry.get("interface_source") != "tap":
+            if entry.get("interface_source") not in TAP_SOURCES:
                 continue
             board = (entry.get("page_name") or "").strip().lower()
             if board and board != "home":
