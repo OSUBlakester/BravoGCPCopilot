@@ -5,8 +5,54 @@ let isDomContentLoaded = false;
 function _getDateRangeQueryString() {
     const start = startDateInput ? startDateInput.value : null;
     const end = endDateInput ? endDateInput.value : null;
-    if (start && end) return `?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`;
+    if (start && end) {
+        const startISO = new Date(start + 'T00:00:00').toISOString();
+        const endISO = new Date(end + 'T23:59:59').toISOString();
+        return `?start_date=${encodeURIComponent(startISO)}&end_date=${encodeURIComponent(endISO)}`;
+    }
     return '';
+}
+
+function setQuickRange(range) {
+    const now = new Date();
+    const toDateStr = d => d.toISOString().slice(0, 10);
+    let start, end;
+    switch (range) {
+        case 'today':
+            start = end = toDateStr(now);
+            break;
+        case 'yesterday': {
+            const y = new Date(now); y.setDate(y.getDate() - 1);
+            start = end = toDateStr(y);
+            break;
+        }
+        case 'this_week': {
+            const dow = now.getDay(); // 0=Sun
+            const s = new Date(now); s.setDate(s.getDate() - dow);
+            start = toDateStr(s); end = toDateStr(now);
+            break;
+        }
+        case 'last_week': {
+            const dow = now.getDay();
+            const s = new Date(now); s.setDate(s.getDate() - dow - 7);
+            const e = new Date(s); e.setDate(e.getDate() + 6);
+            start = toDateStr(s); end = toDateStr(e);
+            break;
+        }
+        case 'this_month':
+            start = toDateStr(new Date(now.getFullYear(), now.getMonth(), 1));
+            end = toDateStr(now);
+            break;
+        case 'last_month': {
+            const s = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const e = new Date(now.getFullYear(), now.getMonth(), 0);
+            start = toDateStr(s); end = toDateStr(e);
+            break;
+        }
+        default: return;
+    }
+    if (startDateInput) startDateInput.value = start;
+    if (endDateInput) endDateInput.value = end;
 }
 
 let startDateInput = null; 
@@ -34,7 +80,20 @@ let pageButtonReportStatus = null;
 let pageButtonActivityChartCanvas = null;
 let pageButtonActivityList = null;
 let pageButtonActivityChartInstance = null;
-  
+let currentWakeWordEntries = []; // for export
+let currentReportData = []; // for sorting and export
+
+function downloadCSV(filename, headers, rows) {
+    const escape = v => '"' + String(v).replace(/"/g, '""') + '"';
+    const lines = [headers.map(escape).join(','), ...rows.map(r => r.map(escape).join(','))];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+}
+
 // Set default date range (e.g., last 24 hours)
 const now = new Date();
 const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
@@ -67,9 +126,9 @@ async function initializePage() {
         pageButtonActivityChartCanvas = document.getElementById('pageButtonActivityChart');
         pageButtonActivityList = document.getElementById('pageButtonActivityList');
 
-        // Format for datetime-local input: YYYY-MM-DDTHH:mm
-        endDateInput.value = now.toISOString().slice(0, 16);
-        startDateInput.value = yesterday.toISOString().slice(0, 16);
+        // Format for date input: YYYY-MM-DD
+        endDateInput.value = now.toISOString().slice(0, 10);
+        startDateInput.value = yesterday.toISOString().slice(0, 10);
 
         // Basic check for essential elements
         //if (!startDateInput || !endDateInput || !fetchReportButton || !reportTableBody || !reportStatus || !toggleRawDataButton || !rawDataTableContainer  || fetchGlobalActivityReportButton || !globalActivityReportStatus || !globalPageActivityChartCanvas || !globalPageActivityList || !toggleGlobalChartTypeButton || !pageSelectorDropdown || !fetchPageButtonReportButton || !pageButtonReportStatus || !pageButtonActivityChartCanvas || !pageButtonActivityList) {
@@ -85,11 +144,38 @@ async function initializePage() {
             toggleRawDataButton.textContent = isHidden ? 'Show Raw Data Table' : 'Hide Raw Data Table';
         });
 
+        const exportRawDataButton = document.getElementById('exportRawDataButton');
+        if (exportRawDataButton) {
+            exportRawDataButton.addEventListener('click', () => {
+                if (!currentReportData || !currentReportData.length) { alert('No data to export. Refresh Raw Data first.'); return; }
+                const headers = ['Timestamp','Page','Button Text','Question','Button Summary','Type','LLM Generated','Originating Button','Source'];
+                const rows = currentReportData.map(e => [
+                    new Date(e.timestamp).toLocaleString(), e.page_name || '', e.button_text || '',
+                    _isWakeWordEntry(e) ? _extractWakeWordQuestion(e) : '',
+                    e.button_summary || '', e.button_type || '',
+                    e.is_llm_generated ? 'Yes' : 'No', e.originating_button_text || '', e.interface_source || ''
+                ]);
+                downloadCSV('raw_data_report.csv', headers, rows);
+            });
+        }
+
+        const exportWakeWordButton = document.getElementById('exportWakeWordButton');
+        if (exportWakeWordButton) {
+            exportWakeWordButton.addEventListener('click', () => {
+                if (!currentWakeWordEntries || !currentWakeWordEntries.length) { alert('No data to export. Generate Wake Word Q&A Report first.'); return; }
+                const headers = ['Timestamp','Question','Answer Selected','Page'];
+                const rows = currentWakeWordEntries.map(e => [
+                    new Date(e.timestamp).toLocaleString(), e.page_context_prompt || '', e.button_text || '', e.page_name || ''
+                ]);
+                downloadCSV('wake_word_qa_report.csv', headers, rows);
+            });
+        }
+
 
         // Initialize sorting state
         let sortColumn = null;
         let sortDirection = 'asc';
-        let currentReportData = []; // To store fetched data for sorting
+        // currentReportData is module-level for sorting and export
 
         if (fetchGlobalActivityReportButton) {
             fetchGlobalActivityReportButton.addEventListener('click', fetchAndRenderGlobalPageActivity);
@@ -270,10 +356,9 @@ async function fetchAuditReport() {
         return;
     }
 
-    // Convert local datetime-local input to ISO string with Z for UTC
-    // The backend expects ISO format.
-    const startISO = new Date(startDate).toISOString();
-    const endISO = new Date(endDate).toISOString();
+    // Start of selected start day, end of selected end day
+    const startISO = new Date(startDate + 'T00:00:00').toISOString();
+    const endISO = new Date(endDate + 'T23:59:59').toISOString();
 
     if (new Date(startISO) >= new Date(endISO)) {
         showStatus("Start date must be before end date.", true);
@@ -281,7 +366,7 @@ async function fetchAuditReport() {
     }
 
     showStatus("Fetching report...", false, 0);
-    reportTableBody.innerHTML = '<tr><td colspan="7" class="table-cell text-center">Loading...</td></tr>';
+    reportTableBody.innerHTML = '<tr><td colspan="9" class="table-cell text-center">Loading...</td></tr>';
 
     try {
         const response = await window.authenticatedFetch(`/api/audit/activity-report?start_date=${encodeURIComponent(startISO)}&end_date=${encodeURIComponent(endISO)}`,
@@ -308,7 +393,7 @@ async function fetchAuditReport() {
     } catch (error) {
         console.error('Error fetching audit report:', error);
         showStatus(`Error: ${error.message}`, true);
-        reportTableBody.innerHTML = `<tr><td colspan="7" class="table-cell text-center text-red-500">Error loading report: ${error.message}</td></tr>`;
+        reportTableBody.innerHTML = `<tr><td colspan="9" class="table-cell text-center text-red-500">Error loading report: ${error.message}</td></tr>`;
     }
 }
 
@@ -316,7 +401,7 @@ function renderReport(data, columnToSort = null, direction = 'asc') {
     reportTableBody.innerHTML = ''; // Clear previous results
 
     if (!Array.isArray(data) || data.length === 0) {
-        reportTableBody.innerHTML = '<tr><td colspan="7" class="table-cell text-center">No data found for the selected period.</td></tr>';
+        reportTableBody.innerHTML = '<tr><td colspan="9" class="table-cell text-center">No data found for the selected period.</td></tr>';
         return;
     }
 
@@ -357,7 +442,18 @@ function renderReport(data, columnToSort = null, direction = 'asc') {
         pageNameCell.className = 'table-cell';
         pageNameCell.textContent = entry.page_name || 'N/A';
 
-        ['button_text', 'button_summary'].forEach(key => {
+        ['button_text'].forEach(key => {
+            const cell = row.insertCell();
+            cell.className = 'table-cell';
+            cell.textContent = entry[key] || '';
+        });
+
+        // Question: only show for actual wake word entries; extract bare question from follow-up context
+        const questionCell = row.insertCell();
+        questionCell.className = 'table-cell';
+        questionCell.textContent = _isWakeWordEntry(entry) ? _extractWakeWordQuestion(entry) : '';
+
+        ['button_summary'].forEach(key => {
             const cell = row.insertCell();
             cell.className = 'table-cell';
             cell.textContent = entry[key] || '';
@@ -391,7 +487,7 @@ document.querySelectorAll('#rawDataTableContainer th').forEach((headerCell, inde
 
 function getColumnKeyByIndex(index) {
     const columnKeys = [
-        'timestamp', 'page_name', 'button_text', 'button_summary',
+        'timestamp', 'page_name', 'button_text', 'page_context_prompt', 'button_summary',
         'button_type', 'is_llm_generated', 'originating_button_text', 'interface_source'
     ];
     return columnKeys[index] || null;
@@ -933,11 +1029,13 @@ async function fetchAndRenderTapButtonActivity(overrideBoardName) {
         const r = await window.authenticatedFetch(`/api/audit/reports/page-button-activity/${encodeURIComponent(boardName)}${_getDateRangeQueryString()}`, { method: 'GET' });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const data = await r.json();
+        // Exclude 0-click "Defined Static" entries — those come from scan page definitions when a tap board name matches a scan page name
+        const tapData = data.filter(d => !(d.source_type === 'Defined Static' && d.clicks === 0));
         if (tapButtonChartInstance) { tapButtonChartInstance.destroy(); tapButtonChartInstance = null; }
         const canvas = document.getElementById('tapButtonActivityChart');
-        if (canvas && data.length) {
-            const labels = data.map(d => d.button_text);
-            const values = data.map(d => d.clicks);
+        if (canvas && tapData.length) {
+            const labels = tapData.map(d => d.button_text);
+            const values = tapData.map(d => d.clicks);
             const colors = labels.map((_, i) => `hsl(${(i * 53 + 200) % 360}, 60%, 55%)`);
             tapButtonChartInstance = new Chart(canvas.getContext('2d'), {
                 type: 'bar',
@@ -945,14 +1043,12 @@ async function fetchAndRenderTapButtonActivity(overrideBoardName) {
                 options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { maxRotation: 45 } } } },
             });
         }
-        // Filter to tap-sourced entries only so scan clicks on same-named pages don't appear
-        const tapData = data.filter(d => !d.source_type || d.source_type !== 'Defined Static' || d.clicks > 0);
         if (list) {
-            list.innerHTML = data.length
-                ? data.map(d => `<li><strong>${d.button_text}</strong>: ${d.clicks} — <span class="text-gray-500 text-xs">${d.source_type}</span></li>`).join('')
+            list.innerHTML = tapData.length
+                ? tapData.map(d => `<li><strong>${d.button_text}</strong>: ${d.clicks} — <span class="text-gray-500 text-xs">${d.source_type}</span></li>`).join('')
                 : '<li class="text-gray-500">No button activity on this board yet.</li>';
         }
-        if (statusEl) { statusEl.textContent = `${data.length} button(s) on "${boardName}".`; statusEl.className = 'mb-4 text-sm text-green-600'; }
+        if (statusEl) { statusEl.textContent = `${tapData.length} button(s) on "${boardName}".`; statusEl.className = 'mb-4 text-sm text-green-600'; }
     } catch (e) {
         if (statusEl) { statusEl.textContent = `Error: ${e.message}`; statusEl.className = 'mb-4 text-sm text-red-600'; }
     }
@@ -969,8 +1065,8 @@ async function fetchAndRenderTapSpecialActivity() {
     const endVal = endDateInput ? endDateInput.value : null;
     let startISO, endISO, rangeLabel;
     if (startVal && endVal) {
-        startISO = new Date(startVal).toISOString();
-        endISO = new Date(endVal).toISOString();
+        startISO = new Date(startVal + 'T00:00:00').toISOString();
+        endISO = new Date(endVal + 'T23:59:59').toISOString();
         rangeLabel = 'the selected date range';
     } else {
         const endNow = new Date();
@@ -1024,24 +1120,47 @@ async function fetchAndRenderTapSpecialActivity() {
     }
 }
 
+// Extracts the bare spoken question from page_context_prompt.
+// Scan interface follow-up entries use: 'Original question: "..." Selected follow-ups so far: ...'
+function _extractWakeWordQuestion(e) {
+    const prompt = (e.page_context_prompt || '').trim();
+    const m = prompt.match(/^Original question:\s*"(.+?)"/i);
+    return m ? m[1].trim() : prompt;
+}
+
+// Returns true if a log entry is a wake word answer (not an AI query or other LLM entry)
+function _isWakeWordEntry(e) {
+    if (!e.is_llm_generated) return false;
+    const prompt = (e.page_context_prompt || '').trim();
+    if (!prompt) return false;
+    // Tap interface: interface_source === 'tap' with page_context_prompt set
+    if (e.interface_source === 'tap') return true;
+    // Scan interface: originating_button_text === 'Voice Input' marks wake word sessions
+    if (e.originating_button_text === 'Voice Input') return true;
+    return false;
+}
+
 // --- Wake Word Q&A Activity Report ---
 async function fetchAndRenderWakeWordActivity() {
     const statusEl = document.getElementById('wakeWordReportStatus');
-    const tableContainer = document.getElementById('wakeWordTableContainer');
-    const tableBody = document.getElementById('wakeWordTableBody');
-    const summaryContainer = document.getElementById('wakeWordSummaryContainer');
-    const summaryList = document.getElementById('wakeWordSummaryList');
+    const questionsContainer = document.getElementById('wakeWordQuestionsContainer');
+    const questionsBody = document.getElementById('wakeWordQuestionsBody');
+    const questionsEmpty = document.getElementById('wakeWordQuestionsEmpty');
+    const answersSection = document.getElementById('wakeWordAnswersSection');
+    const answersBody = document.getElementById('wakeWordAnswersBody');
+    const selectedQuestionEl = document.getElementById('wakeWordSelectedQuestion');
 
     if (statusEl) { statusEl.textContent = 'Fetching Q&A data…'; statusEl.className = 'mb-4 text-sm'; }
-    if (tableContainer) tableContainer.classList.add('hidden');
-    if (summaryContainer) summaryContainer.classList.add('hidden');
+    if (questionsContainer) questionsContainer.classList.add('hidden');
+    if (answersSection) answersSection.classList.add('hidden');
+    if (questionsEmpty) questionsEmpty.classList.add('hidden');
 
     const startVal = startDateInput ? startDateInput.value : null;
     const endVal = endDateInput ? endDateInput.value : null;
     let startISO, endISO;
     if (startVal && endVal) {
-        startISO = new Date(startVal).toISOString();
-        endISO = new Date(endVal).toISOString();
+        startISO = new Date(startVal + 'T00:00:00').toISOString();
+        endISO = new Date(endVal + 'T23:59:59').toISOString();
     } else {
         const endNow = new Date();
         const start30 = new Date(endNow.getTime() - 30 * 24 * 60 * 60 * 1000);
@@ -1057,63 +1176,68 @@ async function fetchAndRenderWakeWordActivity() {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const entries = await r.json();
 
-        // Filter for wake word Q&A: LLM-generated entries with a non-empty context prompt (the question)
-        const qaEntries = entries.filter(e =>
-            e.is_llm_generated &&
-            e.page_context_prompt &&
-            typeof e.page_context_prompt === 'string' &&
-            e.page_context_prompt.trim()
-        ).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+        // Only actual wake word answer entries — excludes AI query prompts and other LLM entries
+        const qaEntries = entries.filter(_isWakeWordEntry)
+            .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+        currentWakeWordEntries = qaEntries;
 
         if (!qaEntries.length) {
             if (statusEl) { statusEl.textContent = 'No wake word Q&A activity found in this date range.'; statusEl.className = 'mb-4 text-sm text-gray-500'; }
+            if (questionsEmpty) questionsEmpty.classList.remove('hidden');
             return;
         }
 
-        // Render detail table
-        if (tableBody) {
-            tableBody.innerHTML = '';
-            qaEntries.forEach(e => {
-                const row = tableBody.insertRow();
-                [new Date(e.timestamp).toLocaleString(), e.page_context_prompt || '', e.button_text || '', e.page_name || ''].forEach(text => {
+        // Group answers by extracted question. Follow-up entries share the same original question
+        // even though their page_context_prompt grows with conversation history.
+        const sessions = []; // [{question, firstTimestamp, answers:[{timestamp, button_text}]}]
+        qaEntries.forEach(e => {
+            const q = _extractWakeWordQuestion(e);
+            const last = sessions[sessions.length - 1];
+            if (last && last.question === q) {
+                last.answers.push({ timestamp: e.timestamp, button_text: e.button_text || '' });
+            } else {
+                sessions.push({ question: q, firstTimestamp: e.timestamp, answers: [{ timestamp: e.timestamp, button_text: e.button_text || '' }] });
+            }
+        });
+
+        // Render questions table (most recent first)
+        if (questionsBody) {
+            questionsBody.innerHTML = '';
+            [...sessions].reverse().forEach(session => {
+                const row = questionsBody.insertRow();
+                row.className = 'cursor-pointer hover:bg-teal-50 transition-colors';
+                [new Date(session.firstTimestamp).toLocaleString(), session.question, session.answers.length].forEach(val => {
                     const cell = row.insertCell();
                     cell.className = 'table-cell';
-                    cell.textContent = text;
+                    cell.textContent = val;
+                });
+                row.addEventListener('click', () => {
+                    // Highlight selected row
+                    questionsBody.querySelectorAll('tr').forEach(r => r.classList.remove('bg-teal-100'));
+                    row.classList.add('bg-teal-100');
+                    // Populate answers table
+                    if (selectedQuestionEl) selectedQuestionEl.textContent = `"${session.question}"`;
+                    if (answersBody) {
+                        answersBody.innerHTML = '';
+                        session.answers.forEach(a => {
+                            const ar = answersBody.insertRow();
+                            [new Date(a.timestamp).toLocaleString(), a.button_text].forEach(val => {
+                                const cell = ar.insertCell();
+                                cell.className = 'table-cell';
+                                cell.textContent = val;
+                            });
+                        });
+                    }
+                    if (answersSection) answersSection.classList.remove('hidden');
                 });
             });
         }
-        if (tableContainer) tableContainer.classList.remove('hidden');
+        if (questionsContainer) questionsContainer.classList.remove('hidden');
 
-        // Build summary grouped by question
-        if (summaryList) {
-            const questionGroups = {};
-            qaEntries.forEach(e => {
-                const q = e.page_context_prompt.trim();
-                if (!questionGroups[q]) questionGroups[q] = [];
-                questionGroups[q].push(e.button_text || '(no answer)');
-            });
-
-            summaryList.innerHTML = '';
-            Object.entries(questionGroups).forEach(([q, answers]) => {
-                const answerCounts = {};
-                answers.forEach(a => { answerCounts[a] = (answerCounts[a] || 0) + 1; });
-                const sortedAnswers = Object.entries(answerCounts).sort((a, b) => b[1] - a[1]);
-                const item = document.createElement('div');
-                item.className = 'mb-3 p-3 bg-white border border-gray-200 rounded-lg';
-                item.innerHTML = `
-                    <p class="font-semibold text-gray-800 mb-1 text-sm">${q}</p>
-                    <ul class="text-xs text-gray-600 space-y-0.5 ml-3">
-                        ${sortedAnswers.map(([ans, cnt]) => `<li>• ${ans}${cnt > 1 ? ` <span class="text-gray-400">(×${cnt})</span>` : ''}</li>`).join('')}
-                    </ul>
-                `;
-                summaryList.appendChild(item);
-            });
-        }
-        if (summaryContainer) summaryContainer.classList.remove('hidden');
-
-        const uniqueQs = new Set(qaEntries.map(e => e.page_context_prompt.trim())).size;
+        const uniqueQs = new Set(sessions.map(s => s.question)).size;
         if (statusEl) {
-            statusEl.textContent = `Found ${qaEntries.length} Q&A interaction${qaEntries.length !== 1 ? 's' : ''} across ${uniqueQs} unique question${uniqueQs !== 1 ? 's' : ''}.`;
+            statusEl.textContent = `Found ${sessions.length} session${sessions.length !== 1 ? 's' : ''} across ${uniqueQs} unique question${uniqueQs !== 1 ? 's' : ''}.`;
             statusEl.className = 'mb-4 text-sm text-green-600';
         }
     } catch (e) {
@@ -1121,3 +1245,54 @@ async function fetchAndRenderWakeWordActivity() {
     }
 }
 
+
+// --- AI Clinical Analysis ---
+let currentAiAnalysisText = '';
+
+async function fetchAndRenderAiAnalysis() {
+    const statusEl = document.getElementById('aiAnalysisStatus');
+    const outputEl = document.getElementById('aiAnalysisOutput');
+    const exportBtn = document.getElementById('exportAiAnalysisButton');
+    const startVal = startDateInput ? startDateInput.value : null;
+    const endVal = endDateInput ? endDateInput.value : null;
+    if (!startVal || !endVal) {
+        if (statusEl) { statusEl.textContent = 'Please set a date range first.'; statusEl.className = 'mb-4 text-sm text-amber-600'; }
+        return;
+    }
+    const startISO = encodeURIComponent(new Date(startVal + 'T00:00:00').toISOString());
+    const endISO = encodeURIComponent(new Date(endVal + 'T23:59:59').toISOString());
+    if (statusEl) { statusEl.textContent = 'Analyzing data… this may take 15–30 seconds.'; statusEl.className = 'mb-4 text-sm text-blue-600'; }
+    if (outputEl) outputEl.classList.add('hidden');
+    if (exportBtn) exportBtn.classList.add('hidden');
+    try {
+        const r = await window.authenticatedFetch(`/api/audit/ai-analysis?start_date=${startISO}&end_date=${endISO}`, { method: 'GET' });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const data = await r.json();
+        currentAiAnalysisText = data.analysis || '';
+        if (outputEl) {
+            outputEl.textContent = currentAiAnalysisText;
+            outputEl.classList.remove('hidden');
+        }
+        if (exportBtn) exportBtn.classList.remove('hidden');
+        if (statusEl) { statusEl.textContent = 'Analysis complete.'; statusEl.className = 'mb-4 text-sm text-green-600'; }
+    } catch (e) {
+        if (statusEl) { statusEl.textContent = `Error: ${e.message}`; statusEl.className = 'mb-4 text-sm text-red-600'; }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const btn = document.getElementById('fetchAiAnalysisButton');
+    if (btn) btn.addEventListener('click', fetchAndRenderAiAnalysis);
+    const exportBtn = document.getElementById('exportAiAnalysisButton');
+    if (exportBtn) {
+        exportBtn.addEventListener('click', () => {
+            if (!currentAiAnalysisText) return;
+            const blob = new Blob([currentAiAnalysisText], { type: 'text/plain' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'ai_clinical_analysis.txt';
+            a.click();
+            URL.revokeObjectURL(a.href);
+        });
+    }
+});

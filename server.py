@@ -14655,8 +14655,8 @@ async def get_tap_board_activity_report(
                     defined_board_names.add(label.lower())
 
         # Count clicks for tap-style entries, grouping by board (page_name).
-        # Accepts 'tap' (web) and 'flutter' (Flutter tap interface).
-        TAP_SOURCES = {"tap", "flutter"}
+        # Flutter tap interface sends 'tap' (same as web tap). Flutter scan sends 'flutter' — excluded here.
+        TAP_SOURCES = {"tap"}
         board_click_counts: Counter = Counter()
         for entry in activity_log:
             if entry.get("interface_source") not in TAP_SOURCES:
@@ -14992,6 +14992,159 @@ async def get_activity_report_endpoint(start_date: str, end_date: str, current_i
     except Exception as e:
         logging.error(f"Error generating activity report for account {account_id} and user {aac_user_id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+
+
+# /api/audit/ai-analysis
+@app.get("/api/audit/ai-analysis")
+async def get_audit_ai_analysis(
+    start_date: str = Query(...),
+    end_date: str = Query(...),
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)] = None,
+):
+    aac_user_id = current_ids["aac_user_id"]
+    account_id = current_ids["account_id"]
+    try:
+        start_dt = dt.fromisoformat(start_date.replace("Z", "+00:00"))
+        end_dt = dt.fromisoformat(end_date.replace("Z", "+00:00"))
+
+        activity_log = _prune_old_activity_entries(await load_button_activity_log(account_id, aac_user_id))
+        filtered = []
+        for entry in activity_log:
+            ts = entry.get("timestamp")
+            if ts:
+                try:
+                    entry_dt = dt.fromisoformat(ts.replace("Z", "+00:00"))
+                    if start_dt <= entry_dt <= end_dt:
+                        filtered.append(entry)
+                except ValueError:
+                    pass
+
+        if not filtered:
+            return JSONResponse(content={"analysis": "No activity data found for the selected date range. Please try a broader range or refresh the raw data first."})
+
+        # Build summary statistics for the prompt
+        from collections import Counter
+        VIRTUAL_PAGES = {"partner question"}  # dynamically generated, not real boards
+        total = len(filtered)
+        interface_counts: Counter = Counter(e.get("interface_source") or "scan" for e in filtered)
+        # Exclude virtual pages from page stats so the LLM doesn't misinterpret them
+        real_entries = [e for e in filtered if (e.get("page_name") or "").strip().lower() not in VIRTUAL_PAGES]
+        page_counts: Counter = Counter((e.get("page_name") or "unknown").strip() for e in real_entries)
+        dynamic_entries = [e for e in real_entries if e.get("is_llm_generated") or e.get("button_type") in ("dynamic", "phrase")]
+        something_else_entries = [e for e in real_entries if e.get("button_type") == "something_else" or (e.get("button_text") or "").lower() == "something else"]
+        wake_word_entries = [e for e in filtered if e.get("page_context_prompt") and e.get("is_llm_generated")]
+
+        # Top pages
+        top_pages = page_counts.most_common(10)
+        page_lines = "\n".join(f"  - {name}: {cnt} clicks" for name, cnt in top_pages)
+
+        # Top buttons per page (top 5 pages, excluding virtual boards)
+        btn_section_lines = []
+        for page_name, _ in top_pages[:5]:
+            page_entries = [e for e in real_entries if (e.get("page_name") or "").strip() == page_name]
+            btn_counts: Counter = Counter(e.get("button_text", "") for e in page_entries if e.get("button_text"))
+            top_btns = btn_counts.most_common(8)
+            if top_btns:
+                btn_section_lines.append(f"  {page_name}:")
+                for btn, cnt in top_btns:
+                    btn_type = next((e.get("button_type") for e in page_entries if e.get("button_text") == btn), "")
+                    is_dyn = next((e.get("is_llm_generated") for e in page_entries if e.get("button_text") == btn), False)
+                    type_label = "dynamic" if is_dyn or btn_type in ("dynamic", "phrase") else btn_type or "static"
+                    btn_section_lines.append(f"    - \"{btn}\" ({cnt}x, {type_label})")
+        btn_section = "\n".join(btn_section_lines) or "  No button detail available."
+
+        # Dynamic usage by page
+        dyn_by_page: Counter = Counter((e.get("page_name") or "unknown").strip() for e in dynamic_entries)
+        dyn_lines = "\n".join(f"  - {p}: {c}" for p, c in dyn_by_page.most_common(8)) or "  None"
+
+        # Wake word Q&A sample (up to 10)
+        ww_lines = []
+        for e in wake_word_entries[:10]:
+            q = (e.get("page_context_prompt") or "").strip()
+            a = (e.get("button_text") or "").strip()
+            if q and a:
+                ww_lines.append(f"  Q: \"{q}\" → A: \"{a}\"")
+        ww_section = "\n".join(ww_lines) or "  No wake word interactions recorded."
+
+        # Something Else usage by page
+        se_by_page: Counter = Counter((e.get("page_name") or "unknown").strip() for e in something_else_entries)
+        se_lines = "\n".join(f"  - {p}: {c}" for p, c in se_by_page.most_common(8)) or "  None"
+
+        date_label = f"{start_dt.strftime('%b %-d, %Y')} – {end_dt.strftime('%b %-d, %Y')}"
+        interface_label = ", ".join(f"{src}: {cnt}" for src, cnt in interface_counts.most_common())
+
+        prompt = f"""You are analyzing AAC (Augmentative and Alternative Communication) usage data to help a care team understand how well the application is working for a user and identify opportunities for improvement.
+
+## Important: How This Application Works
+Every page/board in this application has BOTH static buttons (pre-defined vocabulary) AND a dynamic row of AI-generated buttons at the bottom. Dynamic button usage on a page does NOT mean that page lacks static vocabulary — it means the user is engaging with AI-generated options in addition to their static ones. Dynamic usage is a sign of active, flexible communication.
+
+"Partner Question" is NOT a real page — it is a virtual board generated automatically whenever the Wake Word feature is used. Any clicks logged under "Partner Question" are wake word responses and should be interpreted in that context only.
+
+"More Options" / Something Else requests indicate the user wanted to communicate something not covered by either the static or current dynamic options on that page.
+
+The data covers {date_label}.
+
+## Usage Overview
+- Total button interactions: {total}
+- Interface(s) used: {interface_label}
+- Dynamic/LLM-generated interactions: {len(dynamic_entries)} ({round(len(dynamic_entries)/total*100)}% of total)
+- "More Options" / Something Else requests: {len(something_else_entries)}
+- Wake word partner interactions: {len(wake_word_entries)}
+
+## Page / Board Activity (most to least active)
+{page_lines}
+
+## Most-Used Buttons by Page
+{btn_section}
+
+## Dynamic Button Usage by Page
+(How often the user selected AI-generated options on each page — reflects active use of flexible vocabulary)
+{dyn_lines}
+
+## Wake Word Partner Q&A Interactions
+{ww_section}
+
+## "More Options" / Something Else Requests by Page
+(Indicates the user needed something beyond both static and current dynamic options)
+{se_lines}
+
+---
+
+Please provide your analysis in the following sections:
+
+### 1. Communication Profile
+Describe the user's apparent communication patterns, primary topics, and interaction style based on the data.
+
+### 2. Application Effectiveness
+What is working well for this user? Where does the current vocabulary and board layout appear to be supporting their communication effectively?
+
+### 3. Vocabulary & Coverage Gaps
+Where does the data suggest unmet vocabulary needs? Base this on "More Options" requests and the topics/themes of dynamic buttons selected — not on the presence of dynamic usage itself (since all pages have dynamic rows by design).
+
+### 4. Top Priorities for Improvement
+List 3–5 specific, actionable improvements to implement, ranked by impact. Be concrete (e.g. "Add static buttons for X on the Y board").
+
+### 5. User Profile Update Recommendations
+Based on usage patterns, what information should be added or updated in the user profile to improve AI-generated vocabulary suggestions? (e.g., topics, interests, communication contexts, people they interact with regularly)
+
+### 6. Partner Interaction Insights
+What do the wake word question patterns reveal about the user's social communication contexts and partner interaction needs?
+
+Keep the analysis practical and grounded in the data. Use plain language and specific examples from the data where possible."""
+
+        analysis_text = await _generate_gemini_content_with_fallback(
+            prompt_text=prompt,
+            generation_config={"temperature": 0.4, "max_output_tokens": 2048, "thinking_config": {"thinking_budget": 0}},
+            account_id=account_id,
+            aac_user_id=aac_user_id,
+        )
+        return JSONResponse(content={"analysis": analysis_text})
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Error generating AI analysis for {account_id}/{aac_user_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Error generating analysis: {str(e)}")
 
 
 # --- Request Body Model for User Registration ---

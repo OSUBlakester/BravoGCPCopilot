@@ -1762,7 +1762,7 @@
         // Activity logging helper — fire-and-forget, never blocks UX.
         // Uses raw fetch with sessionStorage tokens so it cannot trigger the
         // 403-logout handler that lives in some authenticatedFetch wrappers.
-        function _logTapClick(buttonText, buttonType, isLlmGenerated) {
+        function _logTapClick(buttonText, buttonType, isLlmGenerated, contextPrompt) {
             try {
                 const token = sessionStorage.getItem('firebaseIdToken');
                 const userId = sessionStorage.getItem('currentAacUserId');
@@ -1776,6 +1776,7 @@
                     is_llm_generated: !!isLlmGenerated,
                     interface_source: 'tap',
                 };
+                if (contextPrompt) payload.page_context_prompt = String(contextPrompt).trim();
                 const adminTarget = sessionStorage.getItem('adminTargetAccountId');
                 const headers = {
                     'Content-Type': 'application/json',
@@ -16033,7 +16034,7 @@ ${getTapLanguageDirective()}
                                 updateStatusMessage(getReadyMessage());
                             }
                             
-                            _logTapClick(speechText, 'phrase', true);
+                            _logTapClick(speechText, 'phrase', true, tapFollowUpConversation.originalQuestion || currentQuestion || null);
                             addToSpeech(speechText, tapFollowUpConversation.originalQuestion || currentQuestion || "");
                             if (!previewDecision.alreadyAnnounced) {
                                 await announce(speechText, "system", true);
@@ -17370,7 +17371,7 @@ ${getTapLanguageDirective()}
                         updateStatusMessage(getReadyMessage());
                     }
 
-                    _logTapClick(text, isDynamic ? 'dynamic' : 'static', isDynamic);
+                    _logTapClick(text, isDynamic ? 'dynamic' : 'static', isDynamic, tapFollowUpConversation.originalQuestion || currentQuestion || null);
 
                     if (phraseToAdd) {
                         addToSpeech(phraseToAdd, tapFollowUpConversation.originalQuestion || currentQuestion || "");

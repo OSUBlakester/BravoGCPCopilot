@@ -232,15 +232,23 @@
         <!-- Global Date Range Section -->
         <div id="global-date-range-section" class="bg-white p-6 rounded-lg shadow-lg mb-8">
             <h2 class="text-xl font-semibold mb-1 text-gray-700">Date Range</h2>
-            <p class="text-sm text-gray-600 mb-4">Select a date range to apply to all reports on this page.</p>
+            <p class="text-sm text-gray-600 mb-3">Select a date range to apply to all reports on this page.</p>
+            <div class="flex flex-wrap gap-2 mb-4">
+                <button onclick="setQuickRange('today')" class="px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md border border-gray-300">Today</button>
+                <button onclick="setQuickRange('yesterday')" class="px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md border border-gray-300">Yesterday</button>
+                <button onclick="setQuickRange('this_week')" class="px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md border border-gray-300">This Week</button>
+                <button onclick="setQuickRange('last_week')" class="px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md border border-gray-300">Last Week</button>
+                <button onclick="setQuickRange('this_month')" class="px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md border border-gray-300">This Month</button>
+                <button onclick="setQuickRange('last_month')" class="px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md border border-gray-300">Last Month</button>
+            </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
                 <div>
-                    <label for="startDate" class="block text-sm font-medium text-gray-700">Start Date &amp; Time:</label>
-                    <input type="datetime-local" id="startDate" name="startDate" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2">
+                    <label for="startDate" class="block text-sm font-medium text-gray-700">Start Date:</label>
+                    <input type="date" id="startDate" name="startDate" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2">
                 </div>
                 <div>
-                    <label for="endDate" class="block text-sm font-medium text-gray-700">End Date &amp; Time:</label>
-                    <input type="datetime-local" id="endDate" name="endDate" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2">
+                    <label for="endDate" class="block text-sm font-medium text-gray-700">End Date:</label>
+                    <input type="date" id="endDate" name="endDate" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2">
                 </div>
             </div>
         </div>
@@ -392,37 +400,59 @@
         <!-- Wake Word Questions & Answers Activity Report Section -->
         <div id="wake-word-qa-section" class="bg-white p-6 rounded-lg shadow-lg mb-8">
             <h2 class="text-xl font-semibold mb-3 text-gray-700">Wake Word Questions &amp; Answers</h2>
-            <p class="text-sm text-gray-600 mb-4">Shows questions asked using the wake word and the answers selected by the user. Uses the date range selected above.</p>
-            <div class="flex gap-2 mb-4">
+            <p class="text-sm text-gray-600 mb-4">Lists questions asked via the wake word feature. Click a question to see the answers selected in that session. Uses the date range selected above.</p>
+            <div class="flex flex-wrap gap-2 mb-4">
                 <button id="fetchWakeWordReportButton" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded-md text-sm">
                     Generate Wake Word Q&amp;A Report
                 </button>
+                <button id="exportWakeWordButton" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md text-sm">Export CSV</button>
             </div>
             <div id="wakeWordReportStatus" class="mb-4 text-sm"></div>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                    <h3 class="text-lg font-medium mb-2 text-gray-600">Q&amp;A Summary</h3>
-                    <div id="wakeWordSummaryContainer" class="max-h-96 overflow-y-auto border border-gray-200 rounded-md p-3 bg-gray-50 hidden">
-                        <div id="wakeWordSummaryList"></div>
-                    </div>
-                </div>
-                <div>
-                    <h3 class="text-lg font-medium mb-2 text-gray-600">Q&amp;A Detail Log</h3>
-                    <div id="wakeWordTableContainer" class="overflow-x-auto hidden">
-                        <table class="min-w-full divide-y divide-gray-200 border border-gray-300">
-                            <thead class="bg-gray-50">
-                                <tr>
-                                    <th class="table-cell table-header">Timestamp</th>
-                                    <th class="table-cell table-header">Question</th>
-                                    <th class="table-cell table-header">Answer Selected</th>
-                                    <th class="table-cell table-header">Page</th>
-                                </tr>
-                            </thead>
-                            <tbody id="wakeWordTableBody" class="bg-white divide-y divide-gray-200"></tbody>
-                        </table>
-                    </div>
+
+            <!-- Questions table -->
+            <h3 class="text-base font-semibold mb-2 text-gray-700">Questions Asked</h3>
+            <div id="wakeWordQuestionsContainer" class="overflow-x-auto mb-6 hidden">
+                <table class="min-w-full divide-y divide-gray-200 border border-gray-300 text-sm">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="table-cell table-header">Date / Time</th>
+                            <th class="table-cell table-header">Question</th>
+                            <th class="table-cell table-header"># Answers</th>
+                        </tr>
+                    </thead>
+                    <tbody id="wakeWordQuestionsBody" class="bg-white divide-y divide-gray-200"></tbody>
+                </table>
+            </div>
+            <p id="wakeWordQuestionsEmpty" class="text-sm text-gray-500 hidden mb-4">No wake word questions found in this date range.</p>
+
+            <!-- Answers table -->
+            <div id="wakeWordAnswersSection" class="hidden">
+                <h3 class="text-base font-semibold mb-1 text-gray-700">Answers</h3>
+                <p id="wakeWordSelectedQuestion" class="text-sm text-gray-500 italic mb-2"></p>
+                <div id="wakeWordAnswersContainer" class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200 border border-gray-300 text-sm">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="table-cell table-header">Date / Time</th>
+                                <th class="table-cell table-header">Answer Selected</th>
+                            </tr>
+                        </thead>
+                        <tbody id="wakeWordAnswersBody" class="bg-white divide-y divide-gray-200"></tbody>
+                    </table>
                 </div>
             </div>
+        </div>
+
+        <!-- AI Analysis Section -->
+        <div id="ai-analysis-section" class="bg-white p-6 rounded-lg shadow-lg mb-8">
+            <h2 class="text-xl font-semibold mb-1 text-gray-700">AI Analysis</h2>
+            <p class="text-sm text-gray-600 mb-4">Uses AI to analyze usage data — communication patterns, vocabulary gaps, improvement priorities, and profile recommendations. Uses the date range selected above.</p>
+            <div class="flex flex-wrap gap-2 mb-4">
+                <button id="fetchAiAnalysisButton" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-md text-sm">Generate AI Analysis</button>
+                <button id="exportAiAnalysisButton" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md text-sm hidden">Export Analysis</button>
+            </div>
+            <div id="aiAnalysisStatus" class="mb-4 text-sm"></div>
+            <div id="aiAnalysisOutput" class="hidden prose prose-sm max-w-none bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm text-gray-800 leading-relaxed whitespace-pre-wrap"></div>
         </div>
 
         <!-- Raw Data Report Section -->
@@ -432,12 +462,13 @@
 
             <div id="reportStatus" class="mb-4 text-sm"></div>
 
-            <button id="fetchReportButton" class="mb-4 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
-                Refresh Raw Data
-            </button>
-
-            <!-- Toggle for Raw Data Table -->
-            <button id="toggleRawDataButton" class="mb-4 ml-2 bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold py-2 px-4 rounded-md text-sm">Show Raw Data Table</button>
+            <div class="flex flex-wrap gap-2 mb-4">
+                <button id="fetchReportButton" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
+                    Refresh Raw Data
+                </button>
+                <button id="toggleRawDataButton" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold py-2 px-4 rounded-md text-sm">Show Raw Data Table</button>
+                <button id="exportRawDataButton" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md text-sm">Export CSV</button>
+            </div>
 
             <div id="rawDataTableContainer" class="overflow-x-auto hidden">
                 <table class="min-w-full divide-y divide-gray-200 border border-gray-300">
@@ -446,6 +477,7 @@
                             <th class="table-cell table-header">Timestamp</th>
                             <th class="table-cell table-header">Page</th>
                             <th class="table-cell table-header">Button Text</th>
+                            <th class="table-cell table-header">Question</th>
                             <th class="table-cell table-header">Button Summary</th>
                             <th class="table-cell table-header">Type</th>
                             <th class="table-cell table-header">LLM Generated?</th>
