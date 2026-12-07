@@ -2,6 +2,13 @@
 let isAuthContextReady = false;
 let isDomContentLoaded = false;
 
+function _getDateRangeQueryString() {
+    const start = startDateInput ? startDateInput.value : null;
+    const end = endDateInput ? endDateInput.value : null;
+    if (start && end) return `?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`;
+    return '';
+}
+
 let startDateInput = null; 
 let endDateInput = null; 
 let fetchReportButton = null; 
@@ -125,6 +132,9 @@ async function initializePage() {
     if (tapButtonReportBtn) tapButtonReportBtn.addEventListener('click', fetchAndRenderTapButtonActivity);
     if (tapSpecialReportBtn) tapSpecialReportBtn.addEventListener('click', fetchAndRenderTapSpecialActivity);
 
+    const wakeWordReportBtn = document.getElementById('fetchWakeWordReportButton');
+    if (wakeWordReportBtn) wakeWordReportBtn.addEventListener('click', fetchAndRenderWakeWordActivity);
+
     // Initial Data Load
     populatePageSelector(); // Populate dropdown on load
     checkAuditConsent();   // Show banner and disable buttons if consent is missing
@@ -159,6 +169,7 @@ async function checkAuditConsent() {
             document.getElementById('fetchTapBoardReportButton'),
             document.getElementById('fetchTapButtonReportButton'),
             document.getElementById('fetchTapSpecialReportButton'),
+            document.getElementById('fetchWakeWordReportButton'),
         ].forEach(btn => {
             if (btn) { btn.disabled = true; btn.classList.add('opacity-50', 'cursor-not-allowed'); }
         });
@@ -216,6 +227,7 @@ async function checkAuditConsent() {
                             document.getElementById('fetchTapBoardReportButton'),
                             document.getElementById('fetchTapButtonReportButton'),
                             document.getElementById('fetchTapSpecialReportButton'),
+                            document.getElementById('fetchWakeWordReportButton'),
                         ].forEach(btn => {
                             if (btn) { btn.disabled = false; btn.classList.remove('opacity-50', 'cursor-not-allowed'); }
                         });
@@ -286,6 +298,11 @@ async function fetchAuditReport() {
         const reportData = await response.json();
         currentReportData = reportData; // Store for sorting
         renderReport(reportData);
+        // Auto-show the raw data table so the user doesn't need a second click
+        if (rawDataTableContainer) {
+            rawDataTableContainer.classList.remove('hidden');
+            if (toggleRawDataButton) toggleRawDataButton.textContent = 'Hide Raw Data Table';
+        }
         showStatus(`Report loaded. Found ${reportData.length} entries.`, false);
 
     } catch (error) {
@@ -390,9 +407,9 @@ async function fetchAndRenderGlobalPageActivity() {
     }
 
     try {
-        const response = await window.authenticatedFetch('/api/audit/reports/global-page-activity',
+        const response = await window.authenticatedFetch(`/api/audit/reports/global-page-activity${_getDateRangeQueryString()}`,
             { // ** NEW Endpoint **
-        headers: { 'Content-Type': 'application/json' }, 
+        headers: { 'Content-Type': 'application/json' },
     }
         );
         if (!response.ok) {
@@ -419,6 +436,12 @@ async function fetchAndRenderGlobalPageActivity() {
     }
 }
 
+function _drillIntoPage(pageName) {
+    const pageButtonSection = document.getElementById('scan-page-button-section');
+    if (pageButtonSection) pageButtonSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => fetchAndRenderPageButtonActivity(pageName), 300);
+}
+
 function renderGlobalPageActivityChart(data, chartType = 'bar') {
     if (globalPageActivityChartInstance) {
         globalPageActivityChartInstance.destroy();
@@ -427,23 +450,37 @@ function renderGlobalPageActivityChart(data, chartType = 'bar') {
 
     // Prepare data for chart - top N pages or all if less than N
     const topN = 15;
-    const sortedData = [...data].sort((a, b) => b.clicks - a.clicks); // Sort by clicks desc
-    // For pie chart, filter out 0-click items as they don't make sense. For bar, they are fine.
+    const sortedData = [...data].sort((a, b) => b.clicks - a.clicks);
     const chartData = chartType === 'pie'
         ? sortedData.slice(0, topN).filter(item => item.clicks > 0)
         : sortedData.slice(0, topN);
 
     if (chartData.length === 0 && chartType === 'pie') {
         showGlobalActivityStatus("No data with clicks > 0 to display in Pie Chart.", false);
-        // Optionally, you could draw an empty state on the canvas or just leave it blank
         return;
     }
+
+    const handleChartClick = (event, elements) => {
+        if (elements.length > 0) {
+            const index = elements[0].index;
+            const pageName = chartData[index] && chartData[index].page_name;
+            if (pageName && chartData[index].clicks > 0) {
+                _drillIntoPage(pageName);
+            }
+        }
+    };
+
+    const hoverOptions = {
+        onHover: (event, elements) => {
+            event.native.target.style.cursor = elements.length > 0 ? 'pointer' : 'default';
+        }
+    };
 
     let chartConfig;
 
     if (chartType === 'pie') {
         const pieColors = chartData.map((_, index) => {
-            const hue = (index * (360 / Math.max(1, chartData.length))) % 360; // Distribute hues
+            const hue = (index * (360 / Math.max(1, chartData.length))) % 360;
             return `hsl(${hue}, 70%, 60%)`;
         });
         chartConfig = {
@@ -460,24 +497,20 @@ function renderGlobalPageActivityChart(data, chartType = 'bar') {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                onClick: handleChartClick,
+                ...hoverOptions,
                 plugins: {
-                    legend: {
-                        position: 'top',
-                    },
+                    legend: { position: 'top' },
                     title: {
                         display: true,
-                        text: `Top ${chartData.length} Visited Pages (Excl. Home)`
+                        text: [`Top ${chartData.length} Visited Pages (Excl. Home)`, 'Click a slice to view button activity']
                     },
                     tooltip: {
                         callbacks: {
                             label: function(context) {
                                 let label = context.label || '';
-                                if (label) {
-                                    label += ': ';
-                                }
-                                if (context.parsed !== null) {
-                                    label += context.parsed + ' clicks';
-                                }
+                                if (label) label += ': ';
+                                if (context.parsed !== null) label += context.parsed + ' clicks';
                                 return label;
                             }
                         }
@@ -501,20 +534,18 @@ function renderGlobalPageActivityChart(data, chartType = 'bar') {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                onClick: handleChartClick,
+                ...hoverOptions,
                 scales: {
-                    y: {
-                        beginAtZero: true,
-                        ticks: { stepSize: 1 }
-                    },
-                    x: {
-                        ticks: { autoSkip: false, maxRotation: 70, minRotation: 45 
-                            
-                        }
-                    }
+                    y: { beginAtZero: true, ticks: { stepSize: 1 } },
+                    x: { ticks: { autoSkip: false, maxRotation: 70, minRotation: 45 } }
                 },
                 plugins: {
                     legend: { display: false },
-                    title: { display: true, text: `Top ${chartData.length} Visited Pages (Excl. Home)` }
+                    title: {
+                        display: true,
+                        text: [`Top ${chartData.length} Visited Pages (Excl. Home)`, 'Click a bar to view button activity']
+                    }
                 }
             }
         };
@@ -523,7 +554,7 @@ function renderGlobalPageActivityChart(data, chartType = 'bar') {
 }
 
 function renderGlobalPageActivityList(data) {
-    globalPageActivityList.innerHTML = ''; // Clear previous list
+    globalPageActivityList.innerHTML = '';
     if (data.length === 0) {
         globalPageActivityList.innerHTML = '<li>No page activity data to display.</li>';
         return;
@@ -532,9 +563,13 @@ function renderGlobalPageActivityList(data) {
         const listItem = document.createElement('li');
         listItem.textContent = `${item.page_name}: ${item.clicks} clicks ${item.is_defined ? '' : '(Not currently defined in pages.json)'}`;
         if (item.clicks === 0 && item.is_defined) {
-            listItem.classList.add('text-orange-600', 'font-semibold'); // Highlight unused defined pages
+            listItem.classList.add('text-orange-600', 'font-semibold');
         } else if (!item.is_defined && item.clicks > 0) {
-            listItem.classList.add('text-red-600', 'italic'); // Highlight clicked but undefined pages
+            listItem.classList.add('text-red-600', 'italic');
+        } else if (item.clicks > 0) {
+            listItem.classList.add('cursor-pointer', 'hover:text-blue-600', 'hover:underline');
+            listItem.title = 'Click to view button activity for this page';
+            listItem.addEventListener('click', () => _drillIntoPage(item.page_name));
         }
         globalPageActivityList.appendChild(listItem);
     });
@@ -582,8 +617,11 @@ async function populatePageSelector() {
     }
 }
 
-async function fetchAndRenderPageButtonActivity() {
-    const selectedPageName = pageSelectorDropdown.value;
+async function fetchAndRenderPageButtonActivity(overridePageName) {
+    const selectedPageName = overridePageName || pageSelectorDropdown.value;
+    if (overridePageName && pageSelectorDropdown) {
+        pageSelectorDropdown.value = overridePageName;
+    }
     if (!selectedPageName) {
         showPageButtonStatus("Please select a page.", true);
         return;
@@ -597,9 +635,9 @@ async function fetchAndRenderPageButtonActivity() {
     }
 
     try {
-        const response = await window.authenticatedFetch(`/api/audit/reports/page-button-activity/${encodeURIComponent(selectedPageName)}`,
+        const response = await window.authenticatedFetch(`/api/audit/reports/page-button-activity/${encodeURIComponent(selectedPageName)}${_getDateRangeQueryString()}`,
         { // ** NEW Endpoint **
-                headers: { 'Content-Type': 'application/json' }, 
+                headers: { 'Content-Type': 'application/json' },
         }
     );
         if (!response.ok) {
@@ -803,24 +841,43 @@ async function populateTapBoardSelector() {
     }
 }
 
+function _drillIntoTapBoard(pageName) {
+    const sel = document.getElementById('tapBoardSelectorDropdown');
+    if (sel) {
+        sel.value = pageName;
+        sel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    setTimeout(() => fetchAndRenderTapButtonActivity(pageName), 300);
+}
+
 async function fetchAndRenderTapBoardActivity() {
     const statusEl = document.getElementById('tapBoardReportStatus');
     const list = document.getElementById('tapBoardActivityList');
     if (statusEl) statusEl.textContent = 'Loading…';
     if (list) list.innerHTML = '<li>Loading…</li>';
     try {
-        const r = await window.authenticatedFetch('/api/audit/reports/tap-board-activity', { method: 'GET' });
+        const r = await window.authenticatedFetch(`/api/audit/reports/tap-board-activity${_getDateRangeQueryString()}`, { method: 'GET' });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const data = await r.json();
         lastTapBoardData = data;
         const active = data.filter(d => d.clicks > 0);
         renderTapBoardChart(active, tapBoardChartType);
         if (list) {
-            list.innerHTML = active.length
-                ? active.map(d => `<li><strong>${d.page_name}</strong>: ${d.clicks} click${d.clicks !== 1 ? 's' : ''}</li>`).join('')
-                : '<li class="text-gray-500">No activity recorded yet.</li>';
+            list.innerHTML = '';
+            if (active.length) {
+                active.forEach(d => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `<strong>${d.page_name}</strong>: ${d.clicks} click${d.clicks !== 1 ? 's' : ''}`;
+                    li.classList.add('cursor-pointer', 'hover:text-blue-600', 'hover:underline');
+                    li.title = 'Click to view button activity for this page';
+                    li.addEventListener('click', () => _drillIntoTapBoard(d.page_name));
+                    list.appendChild(li);
+                });
+            } else {
+                list.innerHTML = '<li class="text-gray-500">No activity recorded yet.</li>';
+            }
         }
-        if (statusEl) statusEl.textContent = `${active.length} board(s) with activity (${data.length} total).`;
+        if (statusEl) statusEl.textContent = `${active.length} page(s) with activity (${data.length} total). Click a page to view button details.`;
     } catch (e) {
         if (statusEl) { statusEl.textContent = `Error: ${e.message}`; statusEl.className = 'mb-4 text-sm text-red-600'; }
     }
@@ -833,23 +890,47 @@ function renderTapBoardChart(data, type) {
     const labels = data.map(d => d.page_name);
     const values = data.map(d => d.clicks);
     const colors = labels.map((_, i) => `hsl(${(i * 47) % 360}, 65%, 55%)`);
+
+    const handleTapChartClick = (event, elements) => {
+        if (elements.length > 0) {
+            const index = elements[0].index;
+            const pageName = data[index] && data[index].page_name;
+            if (pageName) _drillIntoTapBoard(pageName);
+        }
+    };
+
     tapBoardChartInstance = new Chart(canvas.getContext('2d'), {
         type,
         data: { labels, datasets: [{ label: 'Clicks', data: values, backgroundColor: colors, borderColor: colors.map(c => c.replace('55%', '40%')), borderWidth: 1 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: type === 'pie' } } },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            onClick: handleTapChartClick,
+            onHover: (event, elements) => {
+                event.native.target.style.cursor = elements.length > 0 ? 'pointer' : 'default';
+            },
+            plugins: {
+                legend: { display: type === 'pie' },
+                title: {
+                    display: true,
+                    text: type === 'pie' ? 'Click a slice to view button activity' : 'Click a bar to view button activity'
+                }
+            }
+        },
     });
 }
 
-async function fetchAndRenderTapButtonActivity() {
+async function fetchAndRenderTapButtonActivity(overrideBoardName) {
     const sel = document.getElementById('tapBoardSelectorDropdown');
     const statusEl = document.getElementById('tapButtonReportStatus');
     const list = document.getElementById('tapButtonActivityList');
-    const boardName = sel ? sel.value : '';
-    if (!boardName) { if (statusEl) { statusEl.textContent = 'Please select a board first.'; statusEl.className = 'mb-4 text-sm text-amber-600'; } return; }
+    const boardName = overrideBoardName || (sel ? sel.value : '');
+    if (overrideBoardName && sel) sel.value = overrideBoardName;
+    if (!boardName) { if (statusEl) { statusEl.textContent = 'Please select a page first.'; statusEl.className = 'mb-4 text-sm text-amber-600'; } return; }
     if (statusEl) { statusEl.textContent = 'Loading…'; statusEl.className = 'mb-4 text-sm'; }
     if (list) list.innerHTML = '<li>Loading…</li>';
     try {
-        const r = await window.authenticatedFetch(`/api/audit/reports/page-button-activity/${encodeURIComponent(boardName)}`, { method: 'GET' });
+        const r = await window.authenticatedFetch(`/api/audit/reports/page-button-activity/${encodeURIComponent(boardName)}${_getDateRangeQueryString()}`, { method: 'GET' });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const data = await r.json();
         if (tapButtonChartInstance) { tapButtonChartInstance.destroy(); tapButtonChartInstance = null; }
@@ -881,46 +962,160 @@ async function fetchAndRenderTapSpecialActivity() {
     const statusEl = document.getElementById('tapSpecialReportStatus');
     const dynamicList = document.getElementById('tapDynamicList');
     const somethingElseList = document.getElementById('tapSomethingElseList');
-    if (statusEl) { statusEl.textContent = 'Fetching raw data…'; statusEl.className = 'mb-4 text-sm'; }
+    if (statusEl) { statusEl.textContent = 'Fetching data…'; statusEl.className = 'mb-4 text-sm'; }
 
-    // Fetch 30-day window if we don't already have raw data from the date-range fetch
-    const end = new Date();
-    const start = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
+    // Use global date range if set, otherwise fall back to 30 days
+    const startVal = startDateInput ? startDateInput.value : null;
+    const endVal = endDateInput ? endDateInput.value : null;
+    let startISO, endISO, rangeLabel;
+    if (startVal && endVal) {
+        startISO = new Date(startVal).toISOString();
+        endISO = new Date(endVal).toISOString();
+        rangeLabel = 'the selected date range';
+    } else {
+        const endNow = new Date();
+        const start30 = new Date(endNow.getTime() - 30 * 24 * 60 * 60 * 1000);
+        startISO = start30.toISOString();
+        endISO = endNow.toISOString();
+        rangeLabel = 'the last 30 days';
+    }
+
     try {
         const r = await window.authenticatedFetch(
-            `/api/audit/activity-report?start_date=${encodeURIComponent(start.toISOString())}&end_date=${encodeURIComponent(end.toISOString())}`,
+            `/api/audit/activity-report?start_date=${encodeURIComponent(startISO)}&end_date=${encodeURIComponent(endISO)}`,
             { method: 'GET' }
         );
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const entries = await r.json();
 
-        // Dynamic / phrase clicks grouped by board
-        const dynamicByBoard = {};
-        const somethingElseByBoard = {};
+        // Dynamic / phrase clicks and More Options clicks grouped by page
+        const dynamicByPage = {};
+        const moreOptionsByPage = {};
         for (const e of entries) {
-            const board = e.page_name || 'unknown';
-            if (e.button_type === 'something_else') {
-                somethingElseByBoard[board] = (somethingElseByBoard[board] || 0) + 1;
+            const page = e.page_name || 'unknown';
+            const btnTextLower = (e.button_text || '').toLowerCase();
+            const isMoreOptions = e.button_type === 'something_else' ||
+                btnTextLower === 'something else' ||
+                btnTextLower === 'more options';
+            if (isMoreOptions) {
+                moreOptionsByPage[page] = (moreOptionsByPage[page] || 0) + 1;
             } else if (e.is_llm_generated || e.button_type === 'dynamic' || e.button_type === 'phrase') {
-                dynamicByBoard[board] = (dynamicByBoard[board] || 0) + 1;
+                dynamicByPage[page] = (dynamicByPage[page] || 0) + 1;
             }
         }
 
         const toSortedList = (map) => Object.entries(map).sort((a, b) => b[1] - a[1]);
 
         if (dynamicList) {
-            const rows = toSortedList(dynamicByBoard);
+            const rows = toSortedList(dynamicByPage);
             dynamicList.innerHTML = rows.length
                 ? rows.map(([b, c]) => `<li><strong>${b}</strong>: ${c}</li>`).join('')
-                : '<li class="text-gray-500">No dynamic/phrase clicks in last 30 days.</li>';
+                : `<li class="text-gray-500">No dynamic/phrase clicks in ${rangeLabel}.</li>`;
         }
         if (somethingElseList) {
-            const rows = toSortedList(somethingElseByBoard);
+            const rows = toSortedList(moreOptionsByPage);
             somethingElseList.innerHTML = rows.length
                 ? rows.map(([b, c]) => `<li><strong>${b}</strong>: ${c}</li>`).join('')
-                : '<li class="text-gray-500">No "Something Else" clicks in last 30 days.</li>';
+                : `<li class="text-gray-500">No "More Options" clicks in ${rangeLabel}.</li>`;
         }
-        if (statusEl) { statusEl.textContent = `Analyzed ${entries.length} entries from the last 30 days.`; statusEl.className = 'mb-4 text-sm text-green-600'; }
+        if (statusEl) { statusEl.textContent = `Analyzed ${entries.length} entries from ${rangeLabel}.`; statusEl.className = 'mb-4 text-sm text-green-600'; }
+    } catch (e) {
+        if (statusEl) { statusEl.textContent = `Error: ${e.message}`; statusEl.className = 'mb-4 text-sm text-red-600'; }
+    }
+}
+
+// --- Wake Word Q&A Activity Report ---
+async function fetchAndRenderWakeWordActivity() {
+    const statusEl = document.getElementById('wakeWordReportStatus');
+    const tableContainer = document.getElementById('wakeWordTableContainer');
+    const tableBody = document.getElementById('wakeWordTableBody');
+    const summaryContainer = document.getElementById('wakeWordSummaryContainer');
+    const summaryList = document.getElementById('wakeWordSummaryList');
+
+    if (statusEl) { statusEl.textContent = 'Fetching Q&A data…'; statusEl.className = 'mb-4 text-sm'; }
+    if (tableContainer) tableContainer.classList.add('hidden');
+    if (summaryContainer) summaryContainer.classList.add('hidden');
+
+    const startVal = startDateInput ? startDateInput.value : null;
+    const endVal = endDateInput ? endDateInput.value : null;
+    let startISO, endISO;
+    if (startVal && endVal) {
+        startISO = new Date(startVal).toISOString();
+        endISO = new Date(endVal).toISOString();
+    } else {
+        const endNow = new Date();
+        const start30 = new Date(endNow.getTime() - 30 * 24 * 60 * 60 * 1000);
+        startISO = start30.toISOString();
+        endISO = endNow.toISOString();
+    }
+
+    try {
+        const r = await window.authenticatedFetch(
+            `/api/audit/activity-report?start_date=${encodeURIComponent(startISO)}&end_date=${encodeURIComponent(endISO)}`,
+            { method: 'GET' }
+        );
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const entries = await r.json();
+
+        // Filter for wake word Q&A: LLM-generated entries with a non-empty context prompt (the question)
+        const qaEntries = entries.filter(e =>
+            e.is_llm_generated &&
+            e.page_context_prompt &&
+            typeof e.page_context_prompt === 'string' &&
+            e.page_context_prompt.trim()
+        ).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+        if (!qaEntries.length) {
+            if (statusEl) { statusEl.textContent = 'No wake word Q&A activity found in this date range.'; statusEl.className = 'mb-4 text-sm text-gray-500'; }
+            return;
+        }
+
+        // Render detail table
+        if (tableBody) {
+            tableBody.innerHTML = '';
+            qaEntries.forEach(e => {
+                const row = tableBody.insertRow();
+                [new Date(e.timestamp).toLocaleString(), e.page_context_prompt || '', e.button_text || '', e.page_name || ''].forEach(text => {
+                    const cell = row.insertCell();
+                    cell.className = 'table-cell';
+                    cell.textContent = text;
+                });
+            });
+        }
+        if (tableContainer) tableContainer.classList.remove('hidden');
+
+        // Build summary grouped by question
+        if (summaryList) {
+            const questionGroups = {};
+            qaEntries.forEach(e => {
+                const q = e.page_context_prompt.trim();
+                if (!questionGroups[q]) questionGroups[q] = [];
+                questionGroups[q].push(e.button_text || '(no answer)');
+            });
+
+            summaryList.innerHTML = '';
+            Object.entries(questionGroups).forEach(([q, answers]) => {
+                const answerCounts = {};
+                answers.forEach(a => { answerCounts[a] = (answerCounts[a] || 0) + 1; });
+                const sortedAnswers = Object.entries(answerCounts).sort((a, b) => b[1] - a[1]);
+                const item = document.createElement('div');
+                item.className = 'mb-3 p-3 bg-white border border-gray-200 rounded-lg';
+                item.innerHTML = `
+                    <p class="font-semibold text-gray-800 mb-1 text-sm">${q}</p>
+                    <ul class="text-xs text-gray-600 space-y-0.5 ml-3">
+                        ${sortedAnswers.map(([ans, cnt]) => `<li>• ${ans}${cnt > 1 ? ` <span class="text-gray-400">(×${cnt})</span>` : ''}</li>`).join('')}
+                    </ul>
+                `;
+                summaryList.appendChild(item);
+            });
+        }
+        if (summaryContainer) summaryContainer.classList.remove('hidden');
+
+        const uniqueQs = new Set(qaEntries.map(e => e.page_context_prompt.trim())).size;
+        if (statusEl) {
+            statusEl.textContent = `Found ${qaEntries.length} Q&A interaction${qaEntries.length !== 1 ? 's' : ''} across ${uniqueQs} unique question${uniqueQs !== 1 ? 's' : ''}.`;
+            statusEl.className = 'mb-4 text-sm text-green-600';
+        }
     } catch (e) {
         if (statusEl) { statusEl.textContent = `Error: ${e.message}`; statusEl.className = 'mb-4 text-sm text-red-600'; }
     }

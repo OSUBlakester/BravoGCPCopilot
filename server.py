@@ -100,7 +100,7 @@ except ImportError:
     print(f"   Debug Mode: {DEBUG}")
 
 
-from fastapi import FastAPI, Request, HTTPException, Body, Path, Response, Header, Depends, UploadFile, File, Form
+from fastapi import FastAPI, Request, HTTPException, Body, Path, Query, Response, Header, Depends, UploadFile, File, Form
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -14596,8 +14596,40 @@ class PageActivityReportItem(BaseModel):
 
 
 
+def _filter_activity_log_by_date(log: list, start_date: Optional[str], end_date: Optional[str]) -> list:
+    """Filter an activity log list to entries within [start_date, end_date] (ISO strings). Returns the original list unchanged if either param is absent."""
+    if not start_date or not end_date:
+        return log
+
+    def _to_aware(s: str) -> dt:
+        parsed = dt.fromisoformat(s.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed
+
+    try:
+        start_dt = _to_aware(start_date)
+        end_dt = _to_aware(end_date)
+    except (ValueError, AttributeError):
+        return log
+    filtered = []
+    for entry in log:
+        ts = entry.get("timestamp")
+        if ts:
+            try:
+                if start_dt <= _to_aware(ts) <= end_dt:
+                    filtered.append(entry)
+            except (ValueError, AttributeError):
+                pass
+    return filtered
+
+
 @app.get("/api/audit/reports/tap-board-activity", response_model=List[PageActivityReportItem])
-async def get_tap_board_activity_report(current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]):
+async def get_tap_board_activity_report(
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)],
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+):
     """Board-level activity report for Tap Interface users.
 
     Unlike the scan global-page-activity endpoint this uses tap config boards
@@ -14611,6 +14643,7 @@ async def get_tap_board_activity_report(current_ids: Annotated[Dict[str, str], D
             return []
 
         activity_log = _prune_old_activity_entries(await load_button_activity_log(account_id, aac_user_id))
+        activity_log = _filter_activity_log_by_date(activity_log, start_date, end_date)
         tap_config = await load_tap_nav_config(account_id, aac_user_id)
 
         # Collect board names from tap config
@@ -14681,7 +14714,11 @@ async def get_tap_board_names(current_ids: Annotated[Dict[str, str], Depends(get
 
 
 @app.get("/api/audit/reports/global-page-activity", response_model=List[PageActivityReportItem])
-async def get_global_page_activity_report(current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]):
+async def get_global_page_activity_report(
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)],
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+):
     """
     Generates a report of page visit counts, excluding 'home' for a specific user.
     Includes all defined pages, marking if they have been clicked.
@@ -14694,6 +14731,7 @@ async def get_global_page_activity_report(current_ids: Annotated[Dict[str, str],
             return []
 
         activity_log = _prune_old_activity_entries(await load_button_activity_log(account_id, aac_user_id))
+        activity_log = _filter_activity_log_by_date(activity_log, start_date, end_date)
         logging.info(f"DEBUG: Loaded activity_log for account {account_id} and  user {aac_user_id}. Number of entries: {len(activity_log)}")
         for i, entry in enumerate(activity_log):
             logging.info(f"DEBUG: Activity_log entry {i}: {entry.get('page_name')=}, {entry.get('button_text')=}")
@@ -14778,7 +14816,12 @@ async def get_all_page_names(current_ids: Annotated[Dict[str, str], Depends(get_
 
 
 @app.get("/api/audit/reports/page-button-activity/{page_name}")
-async def get_page_button_activity_report(current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)], page_name: str = Path(..., description="The name of the page to report on.")): # ADD user_i
+async def get_page_button_activity_report(
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)],
+    page_name: str = Path(..., description="The name of the page to report on."),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+):
     """
     Generates a report of button click activity for a specific page and user.
     Includes all defined static buttons for that page and any LLM-generated buttons clicked on that page.
@@ -14790,19 +14833,21 @@ async def get_page_button_activity_report(current_ids: Annotated[Dict[str, str],
             return []
 
         activity_log = _prune_old_activity_entries(await load_button_activity_log(account_id, aac_user_id))
+        activity_log = _filter_activity_log_by_date(activity_log, start_date, end_date)
         all_pages_data = await load_pages_from_file(account_id, aac_user_id)
 
-        target_page_data = next((p for p in all_pages_data if p.get("name") == page_name), None)
+        target_page_data = next((p for p in all_pages_data if (p.get("name") or "").strip().lower() == page_name.strip().lower()), None)
         if not target_page_data:
             logging.warning(f"Page '{page_name}' not found in pages.json for defined button analysis.")
 
-        report_items_dict = {} 
+        report_items_dict = {}
 
+        page_name_lower = page_name.strip().lower()
         page_specific_log = [
-            entry for entry in activity_log 
-            if entry.get("page_name") == page_name and entry.get("button_text") and
-               not entry.get("is_llm_generated", False) # Exclude LLM generated clicks
+            entry for entry in activity_log
+            if (entry.get("page_name") or "").strip().lower() == page_name_lower and entry.get("button_text")
         ]
+        logging.info(f"DEBUG button activity: queried page='{page_name}', total_log={len(activity_log)}, matched={len(page_specific_log)}, sample_page_names={list({e.get('page_name') for e in activity_log[:20]})}")
 
         if target_page_data:
             for static_button_def in target_page_data.get("buttons", []):
@@ -14826,7 +14871,6 @@ async def get_page_button_activity_report(current_ids: Annotated[Dict[str, str],
         logged_summaries = {} # Initialize logged_summaries
 
         
-        # Summaries are less relevant here as we only process non-LLM clicks now
         for log_entry in page_specific_log:
             btn_text = log_entry.get("button_text") # Define btn_text from log_entry
             if not btn_text: # Skip if button_text is missing in log
@@ -14841,13 +14885,16 @@ async def get_page_button_activity_report(current_ids: Annotated[Dict[str, str],
                  # If it's a defined static button, its clicks were already counted
                 # from the filtered log in the first loop. Just ensure the count is correct.
                 report_items_dict[btn_text].clicks = total_clicks # Total non-LLM clicks for this text 
-            else: 
-                # If the button text is not defined static, it's a non-LLM click
-                # on a button that isn't in pages.json for this page.
-                source_type = "Clicked (Not Defined Static)"
+            else:
+                # Determine source type from log entries for this button text
+                is_dynamic = any(
+                    e.get("is_llm_generated") or e.get("button_type") in ("dynamic", "phrase")
+                    for e in page_specific_log if e.get("button_text") == btn_text
+                )
+                source_type = "Dynamic" if is_dynamic else "Clicked (Not Defined Static)"
                 report_items_dict[btn_text] = PageButtonReportItem(
                     button_text=btn_text,
-                    button_summary=logged_summaries.get(btn_text), # Use the summary from the log
+                    button_summary=logged_summaries.get(btn_text),
                     clicks=total_clicks,
                     source_type=source_type
                 )
