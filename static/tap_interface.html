@@ -17769,7 +17769,6 @@ ${getTapLanguageDirective()}
                             btn.addEventListener('click', async () => {
                                 await runTapActionOnce(btn, async () => {
                                     console.log('🔄 Something Else clicked — cycling static + dynamic options');
-                                    _logTapClick('Something Else', 'something_else', false);
                                     btn.classList.add('loading');
                                     try {
                                         await cycleToNextPage();

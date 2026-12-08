@@ -1073,8 +1073,6 @@ async function fetchAndRenderTapButtonActivity(overrideBoardName) {
 
 // --- Button Activity: type classification helper ---
 function _normalizeButtonType(item) {
-    const text = (item.button_text || '').toLowerCase();
-    if (text === 'something else' || text === 'more options') return 'Something Else';
     return item.source_type === 'Dynamic' ? 'Dynamic' : 'Static';
 }
 
@@ -1087,11 +1085,7 @@ function _renderButtonActivityView(filter) {
         displayData = currentButtonActivityData.filter(d => _normalizeButtonType(d) === filter.value);
     } else if (filter.dim === 'pool_page') {
         const target = filter.value;
-        const filtered = currentPageRawEntries.filter(e => {
-            if ((e.button_text || '').toLowerCase() === 'something else') return false;
-            if (e.button_type === 'something_else') return false;
-            return e.pool_page === target;
-        });
+        const filtered = currentPageRawEntries.filter(e => e.pool_page === target);
         const countMap = {}, typeMap = {};
         filtered.forEach(e => {
             const t = e.button_text || '';
@@ -1126,11 +1120,11 @@ function _renderButtonActivityView(filter) {
 function _renderButtonTypeSummary(data) {
     const body = document.getElementById('buttonTypeBreakdownBody');
     if (!body) return;
-    const typeCounts = { Static: 0, Dynamic: 0, 'Something Else': 0 };
+    const typeCounts = { Static: 0, Dynamic: 0 };
     data.forEach(d => { typeCounts[_normalizeButtonType(d)] += d.clicks; });
     const total = Object.values(typeCounts).reduce((a, b) => a + b, 0);
     body.innerHTML = '';
-    ['Static', 'Dynamic', 'Something Else'].forEach(type => {
+    ['Static', 'Dynamic'].forEach(type => {
         const count = typeCounts[type] || 0;
         const pct = total > 0 ? Math.round(count / total * 100) : 0;
         const tr = body.insertRow();
@@ -1148,12 +1142,8 @@ function _renderPoolPageSummary(entries) {
     const noteEl = document.getElementById('poolPageNote');
     if (!body) return;
 
-    const contentEntries = entries.filter(e => {
-        const t = (e.button_text || '').toLowerCase();
-        return t !== 'something else' && t !== 'more options' && e.button_type !== 'something_else';
-    });
-
-    const trackedEntries = contentEntries.filter(e => e.pool_page !== undefined && e.pool_page !== null);
+    // entries are already navigation-filtered by the server; just find ones with pool_page tracked
+    const trackedEntries = entries.filter(e => e.pool_page !== undefined && e.pool_page !== null);
     if (noteEl) {
         noteEl.textContent = trackedEntries.length > 0
             ? 'Click a row to filter the chart below.'
@@ -1200,7 +1190,7 @@ function _applyButtonFilter(filter) {
     // Highlight active row in type summary
     const typeBody = document.getElementById('buttonTypeBreakdownBody');
     if (typeBody) {
-        const types = ['Static', 'Dynamic', 'Something Else'];
+        const types = ['Static', 'Dynamic'];
         typeBody.querySelectorAll('tr').forEach((tr, i) => {
             tr.classList.toggle('bg-blue-100', filter?.dim === 'type' && filter.value === types[i]);
         });
