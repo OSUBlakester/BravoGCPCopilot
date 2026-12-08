@@ -157,8 +157,8 @@ async function initializePage() {
                 const exportData = currentFilteredReportData.length ? currentFilteredReportData : currentReportData;
                 if (!exportData || !exportData.length) { alert('No data to export. Refresh Raw Data first.'); return; }
                 const headers = currentUserIsTap
-                    ? ['Timestamp','Page','Button Text','Question','Type','LLM Generated','Source']
-                    : ['Timestamp','Page','Button Text','Question','Button Summary','Type','LLM Generated','Originating Button','Source'];
+                    ? ['Timestamp','Page','Button Text','Question','Type','LLM Generated']
+                    : ['Timestamp','Page','Button Text','Question','Button Summary','Type','LLM Generated','Originating Button'];
                 const rows = exportData.map(e => {
                     const base = [
                         new Date(e.timestamp).toLocaleString(), e.page_name || '', e.button_text || '',
@@ -167,7 +167,6 @@ async function initializePage() {
                     if (!currentUserIsTap) base.push(e.button_summary || '');
                     base.push(e.button_type || '', e.is_llm_generated ? 'Yes' : 'No');
                     if (!currentUserIsTap) base.push(e.originating_button_text || '');
-                    base.push(e.interface_source || '');
                     return base;
                 });
                 downloadCSV('raw_data_report.csv', headers, rows);
@@ -421,7 +420,7 @@ async function fetchAuditReport() {
     }
 
     showStatus("Fetching report...", false, 0);
-    reportTableBody.innerHTML = '<tr><td colspan="9" class="table-cell text-center">Loading...</td></tr>';
+    reportTableBody.innerHTML = '<tr><td colspan="8" class="table-cell text-center">Loading...</td></tr>';
 
     try {
         const response = await window.authenticatedFetch(`/api/audit/activity-report?start_date=${encodeURIComponent(startISO)}&end_date=${encodeURIComponent(endISO)}`,
@@ -451,7 +450,7 @@ async function fetchAuditReport() {
     } catch (error) {
         console.error('Error fetching audit report:', error);
         showStatus(`Error: ${error.message}`, true);
-        reportTableBody.innerHTML = `<tr><td colspan="9" class="table-cell text-center text-red-500">Error loading report: ${error.message}</td></tr>`;
+        reportTableBody.innerHTML = `<tr><td colspan="8" class="table-cell text-center text-red-500">Error loading report: ${error.message}</td></tr>`;
     }
 }
 
@@ -469,7 +468,6 @@ function _getRawCellDisplayValue(entry, col) {
         case 'button_type': return entry.button_type || '';
         case 'is_llm_generated': return entry.is_llm_generated ? 'Yes' : 'No';
         case 'originating_button_text': return entry.originating_button_text || '';
-        case 'interface_source': return entry.interface_source || '';
         default: return '';
     }
 }
@@ -562,7 +560,7 @@ function renderReport(data, columnToSort = null, direction = 'asc') {
     reportTableBody.innerHTML = ''; // Clear previous results
 
     if (!Array.isArray(data) || data.length === 0) {
-        reportTableBody.innerHTML = '<tr><td colspan="9" class="table-cell text-center">No data found for the selected period.</td></tr>';
+        reportTableBody.innerHTML = '<tr><td colspan="8" class="table-cell text-center">No data found for the selected period.</td></tr>';
         currentFilteredReportData = [];
         return;
     }
@@ -572,7 +570,7 @@ function renderReport(data, columnToSort = null, direction = 'asc') {
     currentFilteredReportData = filtered;
 
     if (!filtered.length) {
-        reportTableBody.innerHTML = '<tr><td colspan="9" class="table-cell text-center text-gray-400">No rows match the current filters.</td></tr>';
+        reportTableBody.innerHTML = '<tr><td colspan="8" class="table-cell text-center text-gray-400">No rows match the current filters.</td></tr>';
         return;
     }
 
@@ -623,7 +621,6 @@ function renderReport(data, columnToSort = null, direction = 'asc') {
         row.insertCell().textContent = entry.button_type || '';
         row.insertCell().textContent = entry.is_llm_generated ? 'Yes' : 'No';
         row.insertCell().textContent = entry.originating_button_text || '';
-        row.insertCell().textContent = entry.interface_source || '';
 
         Array.from(row.cells).forEach(cell => cell.classList.add('table-cell'));
     });
@@ -649,7 +646,7 @@ document.querySelectorAll('#rawDataTableContainer th').forEach((headerCell, inde
 function getColumnKeyByIndex(index) {
     const columnKeys = [
         'timestamp', 'page_name', 'button_text', 'page_context_prompt', 'button_summary',
-        'button_type', 'is_llm_generated', 'originating_button_text', 'interface_source'
+        'button_type', 'is_llm_generated', 'originating_button_text'
     ];
     return columnKeys[index] || null;
 }
