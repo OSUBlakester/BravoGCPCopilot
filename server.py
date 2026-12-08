@@ -14847,7 +14847,9 @@ async def get_page_button_activity_report(
         page_name_lower = page_name.strip().lower()
         page_specific_log = [
             entry for entry in activity_log
-            if (entry.get("page_name") or "").strip().lower() == page_name_lower and entry.get("button_text")
+            if (entry.get("page_name") or "").strip().lower() == page_name_lower
+            and entry.get("button_text")
+            and not _is_navigation_click(entry)
         ]
         logging.info(f"DEBUG button activity: queried page='{page_name}', total_log={len(activity_log)}, matched={len(page_specific_log)}, sample_page_names={list({e.get('page_name') for e in activity_log[:20]})}")
 
@@ -14922,6 +14924,7 @@ class ButtonClickData(BaseModel):
     originating_button_text: Optional[str] = None
     button_type: Optional[str] = None  # 'static' | 'dynamic' | 'something_else' | 'phrase' (tap interface)
     interface_source: Optional[str] = None  # 'tap' | 'scan' — set by the client to distinguish modes
+    pool_page: Optional[int] = None  # 1-indexed pool page when button was clicked (tap interface only; increments on each "More Options" press)
 
 
 
@@ -14963,6 +14966,14 @@ async def log_button_click_endpoint(click_data: ButtonClickData, current_ids: An
 
 
 
+def _is_navigation_click(entry: dict) -> bool:
+    """Returns True for navigation/cycling clicks that don't represent communication (e.g. Something Else / More Options)."""
+    if entry.get("button_type") == "something_else":
+        return True
+    text = (entry.get("button_text") or "").strip().lower()
+    return text in {"something else", "more options"}
+
+
 # /api/audit/activity-report
 @app.get("/api/audit/activity-report")
 async def get_activity_report_endpoint(start_date: str, end_date: str, current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]): # ADD user_id
@@ -14981,7 +14992,7 @@ async def get_activity_report_endpoint(start_date: str, end_date: str, current_i
             if timestamp_str: # Check if timestamp exists
                 try:
                     entry_dt = dt.fromisoformat(timestamp_str.replace("Z", "+00:00"))
-                    if start_dt <= entry_dt <= end_dt:
+                    if start_dt <= entry_dt <= end_dt and not _is_navigation_click(entry):
                         filtered_log.append(entry)
                 except ValueError:
                     logging.warning(f"Skipping activity log entry due to invalid timestamp format for user {aac_user_id}, entry ID {entry.get('id', 'N/A')}: {timestamp_str}")

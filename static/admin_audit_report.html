@@ -23,6 +23,12 @@
             font-weight: 600; /* font-semibold */
         }
 
+        /* Hide tap-irrelevant columns (Button Summary col 5, Originating Button col 8) for tap interface users */
+        #rawDataTableContainer table.tap-mode th:nth-child(5),
+        #rawDataTableContainer table.tap-mode td:nth-child(5),
+        #rawDataTableContainer table.tap-mode th:nth-child(8),
+        #rawDataTableContainer table.tap-mode td:nth-child(8) { display: none; }
+
         /* Hamburger Menu Styles */
         .hamburger-menu {
             position: relative;
@@ -355,40 +361,57 @@
                     <button id="fetchTapButtonReportButton" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-md text-sm h-10 self-end">Generate Page Button Report</button>
                 </div>
                 <div id="tapButtonReportStatus" class="mb-4 text-sm"></div>
+
+                <!-- Summary cards: Static/Dynamic breakdown + Pool Page distribution -->
+                <div id="buttonActivitySummarySection" class="hidden mb-5">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                            <h3 class="text-sm font-semibold text-gray-700 mb-2">Static vs Dynamic Breakdown</h3>
+                            <table class="min-w-full text-sm">
+                                <thead><tr>
+                                    <th class="text-left text-xs text-gray-500 font-medium pb-1 pr-4">Type</th>
+                                    <th class="text-right text-xs text-gray-500 font-medium pb-1 pr-4">Clicks</th>
+                                    <th class="text-right text-xs text-gray-500 font-medium pb-1">%</th>
+                                </tr></thead>
+                                <tbody id="buttonTypeBreakdownBody"></tbody>
+                            </table>
+                            <p class="text-xs text-gray-400 mt-2">Click a row to filter the chart below.</p>
+                        </div>
+                        <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                            <h3 class="text-sm font-semibold text-gray-700 mb-2">Pool Page Distribution</h3>
+                            <table class="min-w-full text-sm">
+                                <thead><tr>
+                                    <th class="text-left text-xs text-gray-500 font-medium pb-1 pr-4">Page</th>
+                                    <th class="text-right text-xs text-gray-500 font-medium pb-1 pr-4">Clicks</th>
+                                    <th class="text-right text-xs text-gray-500 font-medium pb-1">%</th>
+                                </tr></thead>
+                                <tbody id="poolPageBreakdownBody"></tbody>
+                            </table>
+                            <p class="text-xs text-gray-400 mt-2 italic" id="poolPageNote"></p>
+                        </div>
+                    </div>
+                    <!-- Active filter badge -->
+                    <div id="buttonActivityFilterBadge" class="hidden mt-3 flex items-center gap-2">
+                        <span class="text-sm text-gray-600">Active filter:</span>
+                        <span class="inline-flex items-center gap-1 bg-blue-100 text-blue-800 text-sm px-3 py-0.5 rounded-full font-medium">
+                            <span id="buttonActivityFilterText"></span>
+                            <button id="buttonActivityFilterClear" class="ml-1 text-blue-500 hover:text-blue-800 font-bold leading-none">&times;</button>
+                        </span>
+                    </div>
+                </div>
+
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div class="h-96">
-                        <h3 class="text-lg font-medium mb-2 text-gray-600">Button Clicks Chart</h3>
+                        <div class="flex items-center justify-between mb-2">
+                            <h3 class="text-lg font-medium text-gray-600">Button Clicks Chart</h3>
+                            <button id="toggleTapButtonChartTypeButton" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 font-medium py-1 px-2 rounded border border-gray-300">Show Pie Chart</button>
+                        </div>
                         <canvas id="tapButtonActivityChart"></canvas>
                     </div>
                     <div>
                         <h3 class="text-lg font-medium mb-2 text-gray-600">Button Clicks List</h3>
                         <div class="max-h-96 overflow-y-auto border border-gray-200 rounded-md p-3 bg-gray-50">
                             <ul id="tapButtonActivityList" class="list-disc pl-5 text-sm text-gray-700"></ul>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Dynamic + More Options breakdown -->
-            <div class="bg-white p-6 rounded-lg shadow-lg mb-8">
-                <div class="flex items-center gap-2 mb-1">
-                    <span class="text-xs font-semibold uppercase tracking-wide text-orange-600 bg-orange-50 border border-orange-200 rounded px-2 py-0.5">Tap Interface</span>
-                    <h2 class="text-xl font-semibold text-gray-700">Dynamic &amp; More Options Activity</h2>
-                </div>
-                <p class="text-sm text-gray-600 mb-4">Shows how often AI-generated phrases and the "More Options" cycling button are used, broken down by page. Uses the date range selected at the top of the page.</p>
-                <button id="fetchTapSpecialReportButton" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded-md text-sm mb-4">Generate Dynamic &amp; More Options Report</button>
-                <div id="tapSpecialReportStatus" class="mb-4 text-sm"></div>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div>
-                        <h3 class="text-lg font-medium mb-2 text-gray-600">Dynamic / Phrase Clicks by Page</h3>
-                        <div class="max-h-72 overflow-y-auto border border-gray-200 rounded-md p-3 bg-gray-50">
-                            <ul id="tapDynamicList" class="list-disc pl-5 text-sm text-gray-700"></ul>
-                        </div>
-                    </div>
-                    <div>
-                        <h3 class="text-lg font-medium mb-2 text-gray-600">"More Options" Clicks by Page</h3>
-                        <div class="max-h-72 overflow-y-auto border border-gray-200 rounded-md p-3 bg-gray-50">
-                            <ul id="tapSomethingElseList" class="list-disc pl-5 text-sm text-gray-700"></ul>
                         </div>
                     </div>
                 </div>
@@ -470,19 +493,31 @@
                 <button id="exportRawDataButton" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md text-sm">Export CSV</button>
             </div>
 
+            <!-- Excel-style column filter dropdown (shared across all columns) -->
+            <div id="rawFilterDropdown" class="hidden fixed z-50 bg-white border border-gray-300 rounded-lg shadow-xl flex flex-col" style="min-width:200px; max-width:280px; max-height:320px;">
+                <div class="px-3 py-2 border-b border-gray-200 flex items-center gap-3 flex-shrink-0">
+                    <button id="rawFilterSelectAll" class="text-xs text-blue-600 hover:underline font-medium">Select All</button>
+                    <button id="rawFilterClearAll" class="text-xs text-red-500 hover:underline font-medium">Clear</button>
+                </div>
+                <div id="rawFilterCheckboxList" class="overflow-y-auto p-2 space-y-0.5 flex-1"></div>
+                <div class="px-3 py-2 border-t border-gray-200 flex gap-2 flex-shrink-0">
+                    <button id="rawFilterApply" class="flex-1 bg-blue-600 text-white text-xs py-1.5 rounded hover:bg-blue-700 font-medium">Apply</button>
+                    <button id="rawFilterClose" class="flex-1 bg-gray-100 text-gray-700 text-xs py-1.5 rounded hover:bg-gray-200 font-medium">Close</button>
+                </div>
+            </div>
+
             <div id="rawDataTableContainer" class="overflow-x-auto hidden">
                 <table class="min-w-full divide-y divide-gray-200 border border-gray-300">
                     <thead class="bg-gray-50">
                         <tr>
-                            <th class="table-cell table-header">Timestamp</th>
-                            <th class="table-cell table-header">Page</th>
-                            <th class="table-cell table-header">Button Text</th>
-                            <th class="table-cell table-header">Question</th>
-                            <th class="table-cell table-header">Button Summary</th>
-                            <th class="table-cell table-header">Type</th>
-                            <th class="table-cell table-header">LLM Generated?</th>
-                            <th class="table-cell table-header">Originating Button</th>
-                            <th class="table-cell table-header">Source</th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Timestamp</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="timestamp">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Page</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="page_name">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Button Text</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="button_text">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Question</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="question">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Button Summary</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="button_summary">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Type</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="button_type">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>LLM Generated?</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="is_llm_generated">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Originating Button</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="originating_button_text">▼</button></div></th>
                         </tr>
                     </thead>
                     <tbody id="reportTableBody" class="bg-white divide-y divide-gray-200">

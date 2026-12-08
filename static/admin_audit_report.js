@@ -82,6 +82,13 @@ let pageButtonActivityList = null;
 let pageButtonActivityChartInstance = null;
 let currentWakeWordEntries = []; // for export
 let currentReportData = []; // for sorting and export
+let currentButtonActivityData = []; // aggregated page-button data (for type filtering)
+let currentPageRawEntries = [];     // raw activity entries for the current page (for pool_page filtering)
+let activeButtonFilter = null;      // null | {dim: 'type'|'pool_page', value: string|number}
+let tapButtonChartType = 'bar';     // 'bar' | 'pie' for the Button Clicks Chart
+let currentUserIsTap = false;       // set by detectInterfaceModeAndConfigureReports
+let rawDataFilters = {};            // col key → lowercase filter string
+let currentFilteredReportData = []; // current filtered view of currentReportData (used for CSV export)
 
 function downloadCSV(filename, headers, rows) {
     const escape = v => '"' + String(v).replace(/"/g, '""') + '"';
@@ -147,14 +154,21 @@ async function initializePage() {
         const exportRawDataButton = document.getElementById('exportRawDataButton');
         if (exportRawDataButton) {
             exportRawDataButton.addEventListener('click', () => {
-                if (!currentReportData || !currentReportData.length) { alert('No data to export. Refresh Raw Data first.'); return; }
-                const headers = ['Timestamp','Page','Button Text','Question','Button Summary','Type','LLM Generated','Originating Button','Source'];
-                const rows = currentReportData.map(e => [
-                    new Date(e.timestamp).toLocaleString(), e.page_name || '', e.button_text || '',
-                    _isWakeWordEntry(e) ? _extractWakeWordQuestion(e) : '',
-                    e.button_summary || '', e.button_type || '',
-                    e.is_llm_generated ? 'Yes' : 'No', e.originating_button_text || '', e.interface_source || ''
-                ]);
+                const exportData = currentFilteredReportData.length ? currentFilteredReportData : currentReportData;
+                if (!exportData || !exportData.length) { alert('No data to export. Refresh Raw Data first.'); return; }
+                const headers = currentUserIsTap
+                    ? ['Timestamp','Page','Button Text','Question','Type','LLM Generated']
+                    : ['Timestamp','Page','Button Text','Question','Button Summary','Type','LLM Generated','Originating Button'];
+                const rows = exportData.map(e => {
+                    const base = [
+                        new Date(e.timestamp).toLocaleString(), e.page_name || '', e.button_text || '',
+                        _isWakeWordEntry(e) ? _extractWakeWordQuestion(e) : '',
+                    ];
+                    if (!currentUserIsTap) base.push(e.button_summary || '');
+                    base.push(e.button_type || '', e.is_llm_generated ? 'Yes' : 'No');
+                    if (!currentUserIsTap) base.push(e.originating_button_text || '');
+                    return base;
+                });
                 downloadCSV('raw_data_report.csv', headers, rows);
             });
         }
@@ -207,7 +221,6 @@ async function initializePage() {
     const tapBoardReportBtn = document.getElementById('fetchTapBoardReportButton');
     const tapBoardChartToggle = document.getElementById('toggleTapBoardChartTypeButton');
     const tapButtonReportBtn = document.getElementById('fetchTapButtonReportButton');
-    const tapSpecialReportBtn = document.getElementById('fetchTapSpecialReportButton');
 
     if (tapBoardReportBtn) tapBoardReportBtn.addEventListener('click', fetchAndRenderTapBoardActivity);
     if (tapBoardChartToggle) tapBoardChartToggle.addEventListener('click', () => {
@@ -216,7 +229,49 @@ async function initializePage() {
         if (lastTapBoardData.length) renderTapBoardChart(lastTapBoardData, tapBoardChartType);
     });
     if (tapButtonReportBtn) tapButtonReportBtn.addEventListener('click', fetchAndRenderTapButtonActivity);
-    if (tapSpecialReportBtn) tapSpecialReportBtn.addEventListener('click', fetchAndRenderTapSpecialActivity);
+
+    const tapButtonChartToggle = document.getElementById('toggleTapButtonChartTypeButton');
+    if (tapButtonChartToggle) tapButtonChartToggle.addEventListener('click', () => {
+        tapButtonChartType = tapButtonChartType === 'bar' ? 'pie' : 'bar';
+        tapButtonChartToggle.textContent = tapButtonChartType === 'bar' ? 'Show Pie Chart' : 'Show Bar Chart';
+        if (currentButtonActivityData.length) _renderButtonActivityView(activeButtonFilter);
+    });
+
+    const filterClearBtn = document.getElementById('buttonActivityFilterClear');
+    if (filterClearBtn) filterClearBtn.addEventListener('click', () => _applyButtonFilter(null));
+
+    // Raw Data column filter buttons (Excel-style dropdown)
+    document.querySelectorAll('.raw-col-filter-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation(); // prevent triggering column sort
+            const dropdown = document.getElementById('rawFilterDropdown');
+            if (dropdown && !dropdown.classList.contains('hidden') && _rawFilterCurrentCol === btn.dataset.col) {
+                _closeColumnFilterDropdown();
+            } else {
+                _openColumnFilterDropdown(btn.dataset.col, btn);
+            }
+        });
+    });
+    document.getElementById('rawFilterApply')?.addEventListener('click', _applyColumnFilter);
+    document.getElementById('rawFilterClose')?.addEventListener('click', _closeColumnFilterDropdown);
+    document.getElementById('rawFilterSelectAll')?.addEventListener('click', () => {
+        document.querySelectorAll('#rawFilterCheckboxList input[type=checkbox]').forEach(cb => {
+            cb.checked = true;
+            _rawFilterPendingSet.add(cb.value);
+        });
+    });
+    document.getElementById('rawFilterClearAll')?.addEventListener('click', () => {
+        _rawFilterPendingSet.clear();
+        document.querySelectorAll('#rawFilterCheckboxList input[type=checkbox]').forEach(cb => { cb.checked = false; });
+    });
+    // Close filter dropdown when clicking outside it
+    document.addEventListener('click', (e) => {
+        const dropdown = document.getElementById('rawFilterDropdown');
+        if (dropdown && !dropdown.classList.contains('hidden') &&
+            !dropdown.contains(e.target) && !e.target.closest('.raw-col-filter-btn')) {
+            _closeColumnFilterDropdown();
+        }
+    });
 
     const wakeWordReportBtn = document.getElementById('fetchWakeWordReportButton');
     if (wakeWordReportBtn) wakeWordReportBtn.addEventListener('click', fetchAndRenderWakeWordActivity);
@@ -254,7 +309,6 @@ async function checkAuditConsent() {
             fetchReportButton, fetchGlobalActivityReportButton, fetchPageButtonReportButton,
             document.getElementById('fetchTapBoardReportButton'),
             document.getElementById('fetchTapButtonReportButton'),
-            document.getElementById('fetchTapSpecialReportButton'),
             document.getElementById('fetchWakeWordReportButton'),
         ].forEach(btn => {
             if (btn) { btn.disabled = true; btn.classList.add('opacity-50', 'cursor-not-allowed'); }
@@ -366,7 +420,7 @@ async function fetchAuditReport() {
     }
 
     showStatus("Fetching report...", false, 0);
-    reportTableBody.innerHTML = '<tr><td colspan="9" class="table-cell text-center">Loading...</td></tr>';
+    reportTableBody.innerHTML = '<tr><td colspan="8" class="table-cell text-center">Loading...</td></tr>';
 
     try {
         const response = await window.authenticatedFetch(`/api/audit/activity-report?start_date=${encodeURIComponent(startISO)}&end_date=${encodeURIComponent(endISO)}`,
@@ -382,6 +436,9 @@ async function fetchAuditReport() {
 
         const reportData = await response.json();
         currentReportData = reportData; // Store for sorting
+        // Clear any active column filters so a fresh load shows all data
+        rawDataFilters = {};
+        _updateFilterButtonIndicators();
         renderReport(reportData);
         // Auto-show the raw data table so the user doesn't need a second click
         if (rawDataTableContainer) {
@@ -393,45 +450,152 @@ async function fetchAuditReport() {
     } catch (error) {
         console.error('Error fetching audit report:', error);
         showStatus(`Error: ${error.message}`, true);
-        reportTableBody.innerHTML = `<tr><td colspan="9" class="table-cell text-center text-red-500">Error loading report: ${error.message}</td></tr>`;
+        reportTableBody.innerHTML = `<tr><td colspan="8" class="table-cell text-center text-red-500">Error loading report: ${error.message}</td></tr>`;
     }
+}
+
+// --- Raw Data column filter (Excel-style multi-select dropdown) ---
+let _rawFilterCurrentCol = null;
+let _rawFilterPendingSet = new Set();
+
+function _getRawCellDisplayValue(entry, col) {
+    switch (col) {
+        case 'timestamp': return new Date(entry.timestamp).toLocaleDateString();
+        case 'page_name': return entry.page_name || '';
+        case 'button_text': return entry.button_text || '';
+        case 'question': return _isWakeWordEntry(entry) ? _extractWakeWordQuestion(entry) : '';
+        case 'button_summary': return entry.button_summary || '';
+        case 'button_type': return entry.button_type || '';
+        case 'is_llm_generated': return entry.is_llm_generated ? 'Yes' : 'No';
+        case 'originating_button_text': return entry.originating_button_text || '';
+        default: return '';
+    }
+}
+
+function _applyRawDataFilters(data) {
+    const activeFilters = Object.entries(rawDataFilters).filter(([, v]) => v && v.size > 0);
+    if (!activeFilters.length) return data;
+    return data.filter(entry =>
+        activeFilters.every(([col, selectedSet]) => selectedSet.has(_getRawCellDisplayValue(entry, col)))
+    );
+}
+
+function _updateFilterButtonIndicators() {
+    document.querySelectorAll('.raw-col-filter-btn').forEach(btn => {
+        const col = btn.dataset.col;
+        const active = rawDataFilters[col] && rawDataFilters[col].size > 0;
+        btn.classList.toggle('text-blue-600', active);
+        btn.classList.toggle('font-bold', active);
+        btn.classList.toggle('text-gray-400', !active);
+        btn.title = active ? `Filter active (${rawDataFilters[col].size} selected) — click to edit` : 'Filter';
+    });
+}
+
+function _openColumnFilterDropdown(col, anchorEl) {
+    const dropdown = document.getElementById('rawFilterDropdown');
+    const checkboxList = document.getElementById('rawFilterCheckboxList');
+    if (!dropdown || !checkboxList) return;
+    _rawFilterCurrentCol = col;
+
+    // Unique display values from full dataset, sorted
+    const valueSet = new Set();
+    currentReportData.forEach(e => {
+        const v = _getRawCellDisplayValue(e, col);
+        if (v !== '') valueSet.add(v);
+    });
+    const sortedValues = [...valueSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+    // Start with current active selection for this column
+    _rawFilterPendingSet = new Set(rawDataFilters[col] || []);
+
+    checkboxList.innerHTML = '';
+    if (!sortedValues.length) {
+        checkboxList.innerHTML = '<p class="text-xs text-gray-400 py-2 px-1">No values available.</p>';
+    } else {
+        sortedValues.forEach(val => {
+            const label = document.createElement('label');
+            label.className = 'flex items-center gap-2 cursor-pointer hover:bg-blue-50 px-1 py-0.5 rounded';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.value = val;
+            cb.checked = _rawFilterPendingSet.has(val);
+            cb.className = 'accent-blue-600 cursor-pointer';
+            cb.addEventListener('change', () => {
+                if (cb.checked) _rawFilterPendingSet.add(val);
+                else _rawFilterPendingSet.delete(val);
+            });
+            const span = document.createElement('span');
+            span.textContent = val || '(blank)';
+            span.className = 'text-sm text-gray-700 select-none';
+            label.append(cb, span);
+            checkboxList.appendChild(label);
+        });
+    }
+
+    // Position below the anchor; flip upward if too close to the bottom of the viewport
+    const rect = anchorEl.getBoundingClientRect();
+    const maxH = 320;
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const top = spaceBelow >= Math.min(maxH, 150)
+        ? rect.bottom + 2
+        : Math.max(8, rect.top - Math.min(maxH, spaceBelow < 150 ? maxH : spaceBelow) - 2);
+    dropdown.style.top = `${top}px`;
+    dropdown.style.left = `${Math.min(rect.left, window.innerWidth - 220)}px`;
+    dropdown.classList.remove('hidden');
+}
+
+function _closeColumnFilterDropdown() {
+    document.getElementById('rawFilterDropdown')?.classList.add('hidden');
+    _rawFilterCurrentCol = null;
+}
+
+function _applyColumnFilter() {
+    if (!_rawFilterCurrentCol) return;
+    if (_rawFilterPendingSet.size === 0) {
+        delete rawDataFilters[_rawFilterCurrentCol];
+    } else {
+        rawDataFilters[_rawFilterCurrentCol] = new Set(_rawFilterPendingSet);
+    }
+    _updateFilterButtonIndicators();
+    if (currentReportData.length) renderReport(currentReportData, null, 'asc');
+    _closeColumnFilterDropdown();
 }
 
 function renderReport(data, columnToSort = null, direction = 'asc') {
     reportTableBody.innerHTML = ''; // Clear previous results
 
     if (!Array.isArray(data) || data.length === 0) {
-        reportTableBody.innerHTML = '<tr><td colspan="9" class="table-cell text-center">No data found for the selected period.</td></tr>';
+        reportTableBody.innerHTML = '<tr><td colspan="8" class="table-cell text-center">No data found for the selected period.</td></tr>';
+        currentFilteredReportData = [];
         return;
     }
 
-    // Sort data
+    // Apply column filters
+    const filtered = _applyRawDataFilters(data);
+    currentFilteredReportData = filtered;
+
+    if (!filtered.length) {
+        reportTableBody.innerHTML = '<tr><td colspan="8" class="table-cell text-center text-gray-400">No rows match the current filters.</td></tr>';
+        return;
+    }
+
+    // Sort filtered data
     if (columnToSort) {
-        data.sort((a, b) => {
+        filtered.sort((a, b) => {
             let valA = a[columnToSort];
             let valB = b[columnToSort];
-
-            // Handle different data types for sorting
-            if (columnToSort === 'timestamp') {
-                valA = new Date(valA);
-                valB = new Date(valB);
-            } else if (typeof valA === 'string') {
-                valA = valA.toLowerCase();
-                valB = valB.toLowerCase();
-            } else if (typeof valA === 'boolean') {
-                valA = valA ? 1 : 0;
-                valB = valB ? 1 : 0;
-            }
-
+            if (columnToSort === 'timestamp') { valA = new Date(valA); valB = new Date(valB); }
+            else if (typeof valA === 'string') { valA = valA.toLowerCase(); valB = valB.toLowerCase(); }
+            else if (typeof valA === 'boolean') { valA = valA ? 1 : 0; valB = valB ? 1 : 0; }
             if (valA < valB) return direction === 'asc' ? -1 : 1;
             if (valA > valB) return direction === 'asc' ? 1 : -1;
             return 0;
         });
-    } else { // Default sort by timestamp descending
-        data.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    } else {
+        filtered.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
     }
 
-    data.forEach(entry => {
+    filtered.forEach(entry => {
         const row = reportTableBody.insertRow();
 
         const timestampCell = row.insertCell();
@@ -462,7 +626,6 @@ function renderReport(data, columnToSort = null, direction = 'asc') {
         row.insertCell().textContent = entry.button_type || '';
         row.insertCell().textContent = entry.is_llm_generated ? 'Yes' : 'No';
         row.insertCell().textContent = entry.originating_button_text || '';
-        row.insertCell().textContent = entry.interface_source || '';
 
         Array.from(row.cells).forEach(cell => cell.classList.add('table-cell'));
     });
@@ -488,7 +651,7 @@ document.querySelectorAll('#rawDataTableContainer th').forEach((headerCell, inde
 function getColumnKeyByIndex(index) {
     const columnKeys = [
         'timestamp', 'page_name', 'button_text', 'page_context_prompt', 'button_summary',
-        'button_type', 'is_llm_generated', 'originating_button_text', 'interface_source'
+        'button_type', 'is_llm_generated', 'originating_button_text'
     ];
     return columnKeys[index] || null;
 }
@@ -913,12 +1076,16 @@ async function detectInterfaceModeAndConfigureReports() {
         if (!r.ok) return;
         const settings = await r.json();
         const isTap = !!settings.useTapInterface;
+        currentUserIsTap = isTap;
         const tapSection = document.getElementById('tap-reports-section');
         if (tapSection) tapSection.classList.toggle('hidden', !isTap);
         const scanGlobal = document.getElementById('scan-global-activity-section');
         if (scanGlobal) scanGlobal.classList.toggle('hidden', isTap);
         const scanPageButton = document.getElementById('scan-page-button-section');
         if (scanPageButton) scanPageButton.classList.toggle('hidden', isTap);
+        // Hide scan-only columns in the Raw Data table for tap users
+        const rawTable = document.querySelector('#rawDataTableContainer table');
+        if (rawTable) rawTable.classList.toggle('tap-mode', isTap);
         if (isTap) populateTapBoardSelector();
     } catch (_) {}
 }
@@ -1019,105 +1186,200 @@ function renderTapBoardChart(data, type) {
 async function fetchAndRenderTapButtonActivity(overrideBoardName) {
     const sel = document.getElementById('tapBoardSelectorDropdown');
     const statusEl = document.getElementById('tapButtonReportStatus');
-    const list = document.getElementById('tapButtonActivityList');
     const boardName = overrideBoardName || (sel ? sel.value : '');
     if (overrideBoardName && sel) sel.value = overrideBoardName;
-    if (!boardName) { if (statusEl) { statusEl.textContent = 'Please select a page first.'; statusEl.className = 'mb-4 text-sm text-amber-600'; } return; }
+    if (!boardName) {
+        if (statusEl) { statusEl.textContent = 'Please select a page first.'; statusEl.className = 'mb-4 text-sm text-amber-600'; }
+        return;
+    }
     if (statusEl) { statusEl.textContent = 'Loading…'; statusEl.className = 'mb-4 text-sm'; }
-    if (list) list.innerHTML = '<li>Loading…</li>';
+
+    // Reset filter state and hide summary while loading
+    activeButtonFilter = null;
+    document.getElementById('buttonActivityFilterBadge')?.classList.add('hidden');
+    document.getElementById('buttonActivitySummarySection')?.classList.add('hidden');
+
     try {
-        const r = await window.authenticatedFetch(`/api/audit/reports/page-button-activity/${encodeURIComponent(boardName)}${_getDateRangeQueryString()}`, { method: 'GET' });
+        // Fetch aggregated button data for this page
+        const r = await window.authenticatedFetch(
+            `/api/audit/reports/page-button-activity/${encodeURIComponent(boardName)}${_getDateRangeQueryString()}`,
+            { method: 'GET' }
+        );
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const data = await r.json();
-        // Exclude 0-click "Defined Static" entries — those come from scan page definitions when a tap board name matches a scan page name
+        // Exclude 0-click "Defined Static" scan entries that bleed through when board names match
         const tapData = data.filter(d => !(d.source_type === 'Defined Static' && d.clicks === 0));
-        if (tapButtonChartInstance) { tapButtonChartInstance.destroy(); tapButtonChartInstance = null; }
-        const canvas = document.getElementById('tapButtonActivityChart');
-        if (canvas && tapData.length) {
-            const labels = tapData.map(d => d.button_text);
-            const values = tapData.map(d => d.clicks);
-            const colors = labels.map((_, i) => `hsl(${(i * 53 + 200) % 360}, 60%, 55%)`);
-            tapButtonChartInstance = new Chart(canvas.getContext('2d'), {
-                type: 'bar',
-                data: { labels, datasets: [{ label: 'Clicks', data: values, backgroundColor: colors }] },
-                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { maxRotation: 45 } } } },
-            });
-        }
-        if (list) {
-            list.innerHTML = tapData.length
-                ? tapData.map(d => `<li><strong>${d.button_text}</strong>: ${d.clicks} — <span class="text-gray-500 text-xs">${d.source_type}</span></li>`).join('')
-                : '<li class="text-gray-500">No button activity on this board yet.</li>';
-        }
+        currentButtonActivityData = tapData;
+
+        // Fetch raw log entries for this page (for pool page stats and pool_page filtering)
+        const rawR = await window.authenticatedFetch(
+            `/api/audit/activity-report${_getDateRangeQueryString()}`,
+            { method: 'GET' }
+        );
+        const rawAll = rawR.ok ? await rawR.json() : [];
+        currentPageRawEntries = rawAll.filter(e =>
+            (e.page_name || '').trim().toLowerCase() === boardName.trim().toLowerCase()
+        );
+
+        // Render summary cards
+        _renderButtonTypeSummary(tapData);
+        _renderPoolPageSummary(currentPageRawEntries);
+        document.getElementById('buttonActivitySummarySection')?.classList.remove('hidden');
+
+        // Render chart + list (unfiltered)
+        _renderButtonActivityView(null);
+
         if (statusEl) { statusEl.textContent = `${tapData.length} button(s) on "${boardName}".`; statusEl.className = 'mb-4 text-sm text-green-600'; }
     } catch (e) {
         if (statusEl) { statusEl.textContent = `Error: ${e.message}`; statusEl.className = 'mb-4 text-sm text-red-600'; }
     }
 }
 
-async function fetchAndRenderTapSpecialActivity() {
-    const statusEl = document.getElementById('tapSpecialReportStatus');
-    const dynamicList = document.getElementById('tapDynamicList');
-    const somethingElseList = document.getElementById('tapSomethingElseList');
-    if (statusEl) { statusEl.textContent = 'Fetching data…'; statusEl.className = 'mb-4 text-sm'; }
+// --- Button Activity: type classification helper ---
+function _normalizeButtonType(item) {
+    return item.source_type === 'Dynamic' ? 'Dynamic' : 'Static';
+}
 
-    // Use global date range if set, otherwise fall back to 30 days
-    const startVal = startDateInput ? startDateInput.value : null;
-    const endVal = endDateInput ? endDateInput.value : null;
-    let startISO, endISO, rangeLabel;
-    if (startVal && endVal) {
-        startISO = new Date(startVal + 'T00:00:00').toISOString();
-        endISO = new Date(endVal + 'T23:59:59').toISOString();
-        rangeLabel = 'the selected date range';
-    } else {
-        const endNow = new Date();
-        const start30 = new Date(endNow.getTime() - 30 * 24 * 60 * 60 * 1000);
-        startISO = start30.toISOString();
-        endISO = endNow.toISOString();
-        rangeLabel = 'the last 30 days';
+// Re-renders the button chart + list using currentButtonActivityData / currentPageRawEntries
+function _renderButtonActivityView(filter) {
+    let displayData;
+    if (!filter) {
+        displayData = currentButtonActivityData;
+    } else if (filter.dim === 'type') {
+        displayData = currentButtonActivityData.filter(d => _normalizeButtonType(d) === filter.value);
+    } else if (filter.dim === 'pool_page') {
+        const target = filter.value;
+        const filtered = currentPageRawEntries.filter(e => e.pool_page === target);
+        const countMap = {}, typeMap = {};
+        filtered.forEach(e => {
+            const t = e.button_text || '';
+            countMap[t] = (countMap[t] || 0) + 1;
+            if (!typeMap[t]) typeMap[t] = e.is_llm_generated ? 'Dynamic' : 'Static';
+        });
+        displayData = Object.entries(countMap)
+            .map(([button_text, clicks]) => ({ button_text, clicks, source_type: typeMap[button_text] || '' }))
+            .sort((a, b) => b.clicks - a.clicks);
     }
 
-    try {
-        const r = await window.authenticatedFetch(
-            `/api/audit/activity-report?start_date=${encodeURIComponent(startISO)}&end_date=${encodeURIComponent(endISO)}`,
-            { method: 'GET' }
-        );
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const entries = await r.json();
-
-        // Dynamic / phrase clicks and More Options clicks grouped by page
-        const dynamicByPage = {};
-        const moreOptionsByPage = {};
-        for (const e of entries) {
-            const page = e.page_name || 'unknown';
-            const btnTextLower = (e.button_text || '').toLowerCase();
-            const isMoreOptions = e.button_type === 'something_else' ||
-                btnTextLower === 'something else' ||
-                btnTextLower === 'more options';
-            if (isMoreOptions) {
-                moreOptionsByPage[page] = (moreOptionsByPage[page] || 0) + 1;
-            } else if (e.is_llm_generated || e.button_type === 'dynamic' || e.button_type === 'phrase') {
-                dynamicByPage[page] = (dynamicByPage[page] || 0) + 1;
-            }
-        }
-
-        const toSortedList = (map) => Object.entries(map).sort((a, b) => b[1] - a[1]);
-
-        if (dynamicList) {
-            const rows = toSortedList(dynamicByPage);
-            dynamicList.innerHTML = rows.length
-                ? rows.map(([b, c]) => `<li><strong>${b}</strong>: ${c}</li>`).join('')
-                : `<li class="text-gray-500">No dynamic/phrase clicks in ${rangeLabel}.</li>`;
-        }
-        if (somethingElseList) {
-            const rows = toSortedList(moreOptionsByPage);
-            somethingElseList.innerHTML = rows.length
-                ? rows.map(([b, c]) => `<li><strong>${b}</strong>: ${c}</li>`).join('')
-                : `<li class="text-gray-500">No "More Options" clicks in ${rangeLabel}.</li>`;
-        }
-        if (statusEl) { statusEl.textContent = `Analyzed ${entries.length} entries from ${rangeLabel}.`; statusEl.className = 'mb-4 text-sm text-green-600'; }
-    } catch (e) {
-        if (statusEl) { statusEl.textContent = `Error: ${e.message}`; statusEl.className = 'mb-4 text-sm text-red-600'; }
+    if (tapButtonChartInstance) { tapButtonChartInstance.destroy(); tapButtonChartInstance = null; }
+    const canvas = document.getElementById('tapButtonActivityChart');
+    if (canvas && displayData.length) {
+        const labels = displayData.map(d => d.button_text);
+        const values = displayData.map(d => d.clicks);
+        const colors = labels.map((_, i) => `hsl(${(i * 53 + 200) % 360}, 60%, 55%)`);
+        const isPie = tapButtonChartType === 'pie';
+        tapButtonChartInstance = new Chart(canvas.getContext('2d'), {
+            type: tapButtonChartType,
+            data: { labels, datasets: [{ label: 'Clicks', data: values, backgroundColor: colors }] },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: isPie } },
+                ...(isPie ? {} : {
+                    scales: {
+                        x: { ticks: { maxRotation: 45 } },
+                        y: { ticks: { stepSize: 1, precision: 0, callback: v => Number.isInteger(v) ? v : null } }
+                    }
+                }),
+            },
+        });
     }
+    const list = document.getElementById('tapButtonActivityList');
+    if (list) {
+        list.innerHTML = displayData.length
+            ? displayData.map(d => `<li><strong>${d.button_text}</strong>: ${d.clicks}${d.source_type ? ` — <span class="text-gray-500 text-xs">${d.source_type}</span>` : ''}</li>`).join('')
+            : '<li class="text-gray-500">No button activity for this filter.</li>';
+    }
+}
+
+function _renderButtonTypeSummary(data) {
+    const body = document.getElementById('buttonTypeBreakdownBody');
+    if (!body) return;
+    const typeCounts = { Static: 0, Dynamic: 0 };
+    data.forEach(d => { typeCounts[_normalizeButtonType(d)] += d.clicks; });
+    const total = Object.values(typeCounts).reduce((a, b) => a + b, 0);
+    body.innerHTML = '';
+    ['Static', 'Dynamic'].forEach(type => {
+        const count = typeCounts[type] || 0;
+        const pct = total > 0 ? Math.round(count / total * 100) : 0;
+        const tr = body.insertRow();
+        tr.className = 'cursor-pointer hover:bg-blue-50 transition-colors';
+        tr.innerHTML = `<td class="py-1 pr-4 text-sm">${type}</td><td class="py-1 pr-4 text-sm text-right font-medium">${count}</td><td class="py-1 text-sm text-right text-gray-500">${pct}%</td>`;
+        tr.addEventListener('click', () => {
+            const isActive = activeButtonFilter?.dim === 'type' && activeButtonFilter?.value === type;
+            _applyButtonFilter(isActive ? null : { dim: 'type', value: type });
+        });
+    });
+}
+
+function _renderPoolPageSummary(entries) {
+    const body = document.getElementById('poolPageBreakdownBody');
+    const noteEl = document.getElementById('poolPageNote');
+    if (!body) return;
+
+    // entries are already navigation-filtered by the server; just find ones with pool_page tracked
+    const trackedEntries = entries.filter(e => e.pool_page !== undefined && e.pool_page !== null);
+    if (noteEl) {
+        noteEl.textContent = trackedEntries.length > 0
+            ? 'Click a row to filter the chart below.'
+            : 'Pool page tracking not yet available. Update the app to enable this.';
+    }
+
+    const pageCounts = {};
+    trackedEntries.forEach(e => { pageCounts[e.pool_page] = (pageCounts[e.pool_page] || 0) + 1; });
+    const total = Object.values(pageCounts).reduce((a, b) => a + b, 0);
+    const sortedPages = Object.keys(pageCounts).map(Number).sort((a, b) => a - b);
+
+    body.innerHTML = '';
+    if (!sortedPages.length) {
+        body.innerHTML = '<tr><td colspan="3" class="text-sm text-gray-400 py-2">No data yet.</td></tr>';
+        return;
+    }
+    sortedPages.forEach(pg => {
+        const count = pageCounts[pg];
+        const pct = total > 0 ? Math.round(count / total * 100) : 0;
+        const label = pg === 1 ? 'Page 1 (default)' : `Page ${pg}`;
+        const tr = body.insertRow();
+        tr.className = 'cursor-pointer hover:bg-blue-50 transition-colors';
+        tr.innerHTML = `<td class="py-1 pr-4 text-sm">${label}</td><td class="py-1 pr-4 text-sm text-right font-medium">${count}</td><td class="py-1 text-sm text-right text-gray-500">${pct}%</td>`;
+        tr.addEventListener('click', () => {
+            const isActive = activeButtonFilter?.dim === 'pool_page' && activeButtonFilter?.value === pg;
+            _applyButtonFilter(isActive ? null : { dim: 'pool_page', value: pg });
+        });
+    });
+}
+
+function _applyButtonFilter(filter) {
+    activeButtonFilter = filter;
+    const badge = document.getElementById('buttonActivityFilterBadge');
+    const filterText = document.getElementById('buttonActivityFilterText');
+    if (badge && filterText) {
+        if (filter) {
+            filterText.textContent = filter.dim === 'type' ? filter.value
+                : (filter.value === 1 ? 'Page 1 (default)' : `Page ${filter.value}`);
+            badge.classList.remove('hidden');
+        } else {
+            badge.classList.add('hidden');
+        }
+    }
+    // Highlight active row in type summary
+    const typeBody = document.getElementById('buttonTypeBreakdownBody');
+    if (typeBody) {
+        const types = ['Static', 'Dynamic'];
+        typeBody.querySelectorAll('tr').forEach((tr, i) => {
+            tr.classList.toggle('bg-blue-100', filter?.dim === 'type' && filter.value === types[i]);
+        });
+    }
+    // Highlight active row in pool page summary
+    const ppBody = document.getElementById('poolPageBreakdownBody');
+    if (ppBody) {
+        ppBody.querySelectorAll('tr').forEach(tr => {
+            const label = tr.cells[0]?.textContent || '';
+            const pg = label === 'Page 1 (default)' ? 1 : parseInt(label.replace('Page ', ''), 10);
+            tr.classList.toggle('bg-blue-100', filter?.dim === 'pool_page' && filter.value === pg);
+        });
+    }
+    _renderButtonActivityView(filter);
 }
 
 // Extracts the bare spoken question from page_context_prompt.

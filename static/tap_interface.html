@@ -1777,6 +1777,7 @@
                     interface_source: 'tap',
                 };
                 if (contextPrompt) payload.page_context_prompt = String(contextPrompt).trim();
+                payload.pool_page = currentPoolPage;
                 const adminTarget = sessionStorage.getItem('adminTargetAccountId');
                 const headers = {
                     'Content-Type': 'application/json',
@@ -1841,6 +1842,7 @@
         // Tracks how many pool entries to skip for the current board's static section.
         // Incremented on each Something Else press; reset when entering a different board.
         let currentStaticPageOffset = 0;
+        let currentPoolPage = 1; // 1-indexed; increments on each "More Options" / "Something Else" press; reset on board navigation
         const QUESTION_TEXTAREA_ID = 'question-display';
         const LISTENING_HIGHLIGHT_CLASS = 'highlight-listening';
 
@@ -15072,6 +15074,7 @@ VARIETY RULES:
             }
             
             currentStaticPageOffset = 0; // Reset static cycling when entering a new board
+            currentPoolPage = 1;
             currentCategory = getEffectiveCategoryConfig(category);
 
             // If category has children, show modal (pass parent path so nested selection builds full path)
@@ -15432,6 +15435,7 @@ Avoid phrases that are literally about the home as a building or location. Keep 
                 // This ensures "Insects" is sent instead of "Animals, Insects" which matches server expectations
                 const categoryForApi = subcategory.label; // Just "Insects", not "Animals, Insects"
                 currentStaticPageOffset = 0; // Reset static cycling when entering a subcategory
+                currentPoolPage = 1;
                 // Set currentCategory to preserve context for future freestyle calls
                 // Preserve board_id/board_word_options so child buttons behave like root board buttons.
                 currentCategory = effectiveSubcategory;
@@ -17032,9 +17036,10 @@ ${getTapLanguageDirective()}
 
             if (pageSize > 0) {
                 currentStaticPageOffset += pageSize;
+                currentPoolPage++;
             }
 
-            console.log(`🔄 Something Else: cycling to static offset ${currentStaticPageOffset}`);
+            console.log(`🔄 Something Else: cycling to static offset ${currentStaticPageOffset}, pool page ${currentPoolPage}`);
 
             const newOptions = await resolveHybridBoardButtons(
                 currentCategory.board_word_options || [],
@@ -17764,7 +17769,6 @@ ${getTapLanguageDirective()}
                             btn.addEventListener('click', async () => {
                                 await runTapActionOnce(btn, async () => {
                                     console.log('🔄 Something Else clicked — cycling static + dynamic options');
-                                    _logTapClick('Something Else', 'something_else', false);
                                     btn.classList.add('loading');
                                     try {
                                         await cycleToNextPage();
