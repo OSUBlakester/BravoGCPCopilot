@@ -355,6 +355,45 @@
                     <button id="fetchTapButtonReportButton" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-md text-sm h-10 self-end">Generate Page Button Report</button>
                 </div>
                 <div id="tapButtonReportStatus" class="mb-4 text-sm"></div>
+
+                <!-- Summary cards: Static/Dynamic breakdown + Pool Page distribution -->
+                <div id="buttonActivitySummarySection" class="hidden mb-5">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                            <h3 class="text-sm font-semibold text-gray-700 mb-2">Static vs Dynamic Breakdown</h3>
+                            <table class="min-w-full text-sm">
+                                <thead><tr>
+                                    <th class="text-left text-xs text-gray-500 font-medium pb-1 pr-4">Type</th>
+                                    <th class="text-right text-xs text-gray-500 font-medium pb-1 pr-4">Clicks</th>
+                                    <th class="text-right text-xs text-gray-500 font-medium pb-1">%</th>
+                                </tr></thead>
+                                <tbody id="buttonTypeBreakdownBody"></tbody>
+                            </table>
+                            <p class="text-xs text-gray-400 mt-2">Click a row to filter the chart below.</p>
+                        </div>
+                        <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                            <h3 class="text-sm font-semibold text-gray-700 mb-2">Pool Page Distribution</h3>
+                            <table class="min-w-full text-sm">
+                                <thead><tr>
+                                    <th class="text-left text-xs text-gray-500 font-medium pb-1 pr-4">Page</th>
+                                    <th class="text-right text-xs text-gray-500 font-medium pb-1 pr-4">Clicks</th>
+                                    <th class="text-right text-xs text-gray-500 font-medium pb-1">%</th>
+                                </tr></thead>
+                                <tbody id="poolPageBreakdownBody"></tbody>
+                            </table>
+                            <p class="text-xs text-gray-400 mt-2 italic" id="poolPageNote"></p>
+                        </div>
+                    </div>
+                    <!-- Active filter badge -->
+                    <div id="buttonActivityFilterBadge" class="hidden mt-3 flex items-center gap-2">
+                        <span class="text-sm text-gray-600">Active filter:</span>
+                        <span class="inline-flex items-center gap-1 bg-blue-100 text-blue-800 text-sm px-3 py-0.5 rounded-full font-medium">
+                            <span id="buttonActivityFilterText"></span>
+                            <button id="buttonActivityFilterClear" class="ml-1 text-blue-500 hover:text-blue-800 font-bold leading-none">&times;</button>
+                        </span>
+                    </div>
+                </div>
+
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div class="h-96">
                         <h3 class="text-lg font-medium mb-2 text-gray-600">Button Clicks Chart</h3>
@@ -364,31 +403,6 @@
                         <h3 class="text-lg font-medium mb-2 text-gray-600">Button Clicks List</h3>
                         <div class="max-h-96 overflow-y-auto border border-gray-200 rounded-md p-3 bg-gray-50">
                             <ul id="tapButtonActivityList" class="list-disc pl-5 text-sm text-gray-700"></ul>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Dynamic + More Options breakdown -->
-            <div class="bg-white p-6 rounded-lg shadow-lg mb-8">
-                <div class="flex items-center gap-2 mb-1">
-                    <span class="text-xs font-semibold uppercase tracking-wide text-orange-600 bg-orange-50 border border-orange-200 rounded px-2 py-0.5">Tap Interface</span>
-                    <h2 class="text-xl font-semibold text-gray-700">Dynamic &amp; More Options Activity</h2>
-                </div>
-                <p class="text-sm text-gray-600 mb-4">Shows how often AI-generated phrases and the "More Options" cycling button are used, broken down by page. Uses the date range selected at the top of the page.</p>
-                <button id="fetchTapSpecialReportButton" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded-md text-sm mb-4">Generate Dynamic &amp; More Options Report</button>
-                <div id="tapSpecialReportStatus" class="mb-4 text-sm"></div>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div>
-                        <h3 class="text-lg font-medium mb-2 text-gray-600">Dynamic / Phrase Clicks by Page</h3>
-                        <div class="max-h-72 overflow-y-auto border border-gray-200 rounded-md p-3 bg-gray-50">
-                            <ul id="tapDynamicList" class="list-disc pl-5 text-sm text-gray-700"></ul>
-                        </div>
-                    </div>
-                    <div>
-                        <h3 class="text-lg font-medium mb-2 text-gray-600">"More Options" Clicks by Page</h3>
-                        <div class="max-h-72 overflow-y-auto border border-gray-200 rounded-md p-3 bg-gray-50">
-                            <ul id="tapSomethingElseList" class="list-disc pl-5 text-sm text-gray-700"></ul>
                         </div>
                     </div>
                 </div>
