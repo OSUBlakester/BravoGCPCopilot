@@ -86,6 +86,7 @@ let currentButtonActivityData = []; // aggregated page-button data (for type fil
 let currentPageRawEntries = [];     // raw activity entries for the current page (for pool_page filtering)
 let activeButtonFilter = null;      // null | {dim: 'type'|'pool_page', value: string|number}
 let tapButtonChartType = 'bar';     // 'bar' | 'pie' for the Button Clicks Chart
+let currentUserIsTap = false;       // set by detectInterfaceModeAndConfigureReports
 let rawDataFilters = {};            // col key → lowercase filter string
 let currentFilteredReportData = []; // current filtered view of currentReportData (used for CSV export)
 
@@ -155,13 +156,20 @@ async function initializePage() {
             exportRawDataButton.addEventListener('click', () => {
                 const exportData = currentFilteredReportData.length ? currentFilteredReportData : currentReportData;
                 if (!exportData || !exportData.length) { alert('No data to export. Refresh Raw Data first.'); return; }
-                const headers = ['Timestamp','Page','Button Text','Question','Button Summary','Type','LLM Generated','Originating Button','Source'];
-                const rows = exportData.map(e => [
-                    new Date(e.timestamp).toLocaleString(), e.page_name || '', e.button_text || '',
-                    _isWakeWordEntry(e) ? _extractWakeWordQuestion(e) : '',
-                    e.button_summary || '', e.button_type || '',
-                    e.is_llm_generated ? 'Yes' : 'No', e.originating_button_text || '', e.interface_source || ''
-                ]);
+                const headers = currentUserIsTap
+                    ? ['Timestamp','Page','Button Text','Question','Type','LLM Generated','Source']
+                    : ['Timestamp','Page','Button Text','Question','Button Summary','Type','LLM Generated','Originating Button','Source'];
+                const rows = exportData.map(e => {
+                    const base = [
+                        new Date(e.timestamp).toLocaleString(), e.page_name || '', e.button_text || '',
+                        _isWakeWordEntry(e) ? _extractWakeWordQuestion(e) : '',
+                    ];
+                    if (!currentUserIsTap) base.push(e.button_summary || '');
+                    base.push(e.button_type || '', e.is_llm_generated ? 'Yes' : 'No');
+                    if (!currentUserIsTap) base.push(e.originating_button_text || '');
+                    base.push(e.interface_source || '');
+                    return base;
+                });
                 downloadCSV('raw_data_report.csv', headers, rows);
             });
         }
@@ -1066,12 +1074,16 @@ async function detectInterfaceModeAndConfigureReports() {
         if (!r.ok) return;
         const settings = await r.json();
         const isTap = !!settings.useTapInterface;
+        currentUserIsTap = isTap;
         const tapSection = document.getElementById('tap-reports-section');
         if (tapSection) tapSection.classList.toggle('hidden', !isTap);
         const scanGlobal = document.getElementById('scan-global-activity-section');
         if (scanGlobal) scanGlobal.classList.toggle('hidden', isTap);
         const scanPageButton = document.getElementById('scan-page-button-section');
         if (scanPageButton) scanPageButton.classList.toggle('hidden', isTap);
+        // Hide scan-only columns in the Raw Data table for tap users
+        const rawTable = document.querySelector('#rawDataTableContainer table');
+        if (rawTable) rawTable.classList.toggle('tap-mode', isTap);
         if (isTap) populateTapBoardSelector();
     } catch (_) {}
 }

@@ -23,6 +23,12 @@
             font-weight: 600; /* font-semibold */
         }
 
+        /* Hide tap-irrelevant columns (Button Summary col 5, Originating Button col 8) for tap interface users */
+        #rawDataTableContainer table.tap-mode th:nth-child(5),
+        #rawDataTableContainer table.tap-mode td:nth-child(5),
+        #rawDataTableContainer table.tap-mode th:nth-child(8),
+        #rawDataTableContainer table.tap-mode td:nth-child(8) { display: none; }
+
         /* Hamburger Menu Styles */
         .hamburger-menu {
             position: relative;
