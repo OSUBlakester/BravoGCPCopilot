@@ -487,30 +487,32 @@
                 <button id="exportRawDataButton" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-md text-sm">Export CSV</button>
             </div>
 
+            <!-- Excel-style column filter dropdown (shared across all columns) -->
+            <div id="rawFilterDropdown" class="hidden fixed z-50 bg-white border border-gray-300 rounded-lg shadow-xl flex flex-col" style="min-width:200px; max-width:280px;">
+                <div class="px-3 py-2 border-b border-gray-200 flex items-center gap-3">
+                    <button id="rawFilterSelectAll" class="text-xs text-blue-600 hover:underline font-medium">Select All</button>
+                    <button id="rawFilterClearAll" class="text-xs text-red-500 hover:underline font-medium">Clear</button>
+                </div>
+                <div id="rawFilterCheckboxList" class="overflow-y-auto p-2 space-y-0.5" style="max-height:220px;"></div>
+                <div class="px-3 py-2 border-t border-gray-200 flex gap-2">
+                    <button id="rawFilterApply" class="flex-1 bg-blue-600 text-white text-xs py-1.5 rounded hover:bg-blue-700 font-medium">Apply</button>
+                    <button id="rawFilterClose" class="flex-1 bg-gray-100 text-gray-700 text-xs py-1.5 rounded hover:bg-gray-200 font-medium">Close</button>
+                </div>
+            </div>
+
             <div id="rawDataTableContainer" class="overflow-x-auto hidden">
                 <table class="min-w-full divide-y divide-gray-200 border border-gray-300">
                     <thead class="bg-gray-50">
                         <tr>
-                            <th class="table-cell table-header">Timestamp</th>
-                            <th class="table-cell table-header">Page</th>
-                            <th class="table-cell table-header">Button Text</th>
-                            <th class="table-cell table-header">Question</th>
-                            <th class="table-cell table-header">Button Summary</th>
-                            <th class="table-cell table-header">Type</th>
-                            <th class="table-cell table-header">LLM Generated?</th>
-                            <th class="table-cell table-header">Originating Button</th>
-                            <th class="table-cell table-header">Source</th>
-                        </tr>
-                        <tr id="rawDataFilterRow" class="bg-blue-50">
-                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="timestamp"></th>
-                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="page_name"></th>
-                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="button_text"></th>
-                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="question"></th>
-                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="button_summary"></th>
-                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="button_type"></th>
-                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="is_llm_generated"></th>
-                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="originating_button_text"></th>
-                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="interface_source"></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Timestamp</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="timestamp">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Page</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="page_name">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Button Text</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="button_text">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Question</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="question">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Button Summary</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="button_summary">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Type</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="button_type">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>LLM Generated?</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="is_llm_generated">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Originating Button</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="originating_button_text">▼</button></div></th>
+                            <th class="table-cell table-header"><div class="flex items-center justify-between gap-1"><span>Source</span><button class="raw-col-filter-btn text-gray-400 hover:text-blue-600 text-xs leading-none" data-col="interface_source">▼</button></div></th>
                         </tr>
                     </thead>
                     <tbody id="reportTableBody" class="bg-white divide-y divide-gray-200">

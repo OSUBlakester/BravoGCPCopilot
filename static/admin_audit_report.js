@@ -233,12 +233,37 @@ async function initializePage() {
     const filterClearBtn = document.getElementById('buttonActivityFilterClear');
     if (filterClearBtn) filterClearBtn.addEventListener('click', () => _applyButtonFilter(null));
 
-    // Raw Data column filters
-    document.querySelectorAll('.raw-filter-input').forEach(input => {
-        input.addEventListener('input', () => {
-            rawDataFilters[input.dataset.col] = input.value.trim().toLowerCase();
-            if (currentReportData.length) renderReport(currentReportData, null, 'asc');
+    // Raw Data column filter buttons (Excel-style dropdown)
+    document.querySelectorAll('.raw-col-filter-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation(); // prevent triggering column sort
+            const dropdown = document.getElementById('rawFilterDropdown');
+            if (dropdown && !dropdown.classList.contains('hidden') && _rawFilterCurrentCol === btn.dataset.col) {
+                _closeColumnFilterDropdown();
+            } else {
+                _openColumnFilterDropdown(btn.dataset.col, btn);
+            }
         });
+    });
+    document.getElementById('rawFilterApply')?.addEventListener('click', _applyColumnFilter);
+    document.getElementById('rawFilterClose')?.addEventListener('click', _closeColumnFilterDropdown);
+    document.getElementById('rawFilterSelectAll')?.addEventListener('click', () => {
+        document.querySelectorAll('#rawFilterCheckboxList input[type=checkbox]').forEach(cb => {
+            cb.checked = true;
+            _rawFilterPendingSet.add(cb.value);
+        });
+    });
+    document.getElementById('rawFilterClearAll')?.addEventListener('click', () => {
+        _rawFilterPendingSet.clear();
+        document.querySelectorAll('#rawFilterCheckboxList input[type=checkbox]').forEach(cb => { cb.checked = false; });
+    });
+    // Close filter dropdown when clicking outside it
+    document.addEventListener('click', (e) => {
+        const dropdown = document.getElementById('rawFilterDropdown');
+        if (dropdown && !dropdown.classList.contains('hidden') &&
+            !dropdown.contains(e.target) && !e.target.closest('.raw-col-filter-btn')) {
+            _closeColumnFilterDropdown();
+        }
     });
 
     const wakeWordReportBtn = document.getElementById('fetchWakeWordReportButton');
@@ -406,7 +431,7 @@ async function fetchAuditReport() {
         currentReportData = reportData; // Store for sorting
         // Clear any active column filters so a fresh load shows all data
         rawDataFilters = {};
-        document.querySelectorAll('.raw-filter-input').forEach(inp => { inp.value = ''; });
+        _updateFilterButtonIndicators();
         renderReport(reportData);
         // Auto-show the raw data table so the user doesn't need a second click
         if (rawDataTableContainer) {
@@ -422,24 +447,107 @@ async function fetchAuditReport() {
     }
 }
 
+// --- Raw Data column filter (Excel-style multi-select dropdown) ---
+let _rawFilterCurrentCol = null;
+let _rawFilterPendingSet = new Set();
+
+function _getRawCellDisplayValue(entry, col) {
+    switch (col) {
+        case 'timestamp': return new Date(entry.timestamp).toLocaleDateString();
+        case 'page_name': return entry.page_name || '';
+        case 'button_text': return entry.button_text || '';
+        case 'question': return _isWakeWordEntry(entry) ? _extractWakeWordQuestion(entry) : '';
+        case 'button_summary': return entry.button_summary || '';
+        case 'button_type': return entry.button_type || '';
+        case 'is_llm_generated': return entry.is_llm_generated ? 'Yes' : 'No';
+        case 'originating_button_text': return entry.originating_button_text || '';
+        case 'interface_source': return entry.interface_source || '';
+        default: return '';
+    }
+}
+
 function _applyRawDataFilters(data) {
-    const activeFilters = Object.entries(rawDataFilters).filter(([, v]) => v);
+    const activeFilters = Object.entries(rawDataFilters).filter(([, v]) => v && v.size > 0);
     if (!activeFilters.length) return data;
-    return data.filter(entry => {
-        const question = _isWakeWordEntry(entry) ? _extractWakeWordQuestion(entry) : '';
-        const cellValues = {
-            timestamp: new Date(entry.timestamp).toLocaleString().toLowerCase(),
-            page_name: (entry.page_name || '').toLowerCase(),
-            button_text: (entry.button_text || '').toLowerCase(),
-            question: question.toLowerCase(),
-            button_summary: (entry.button_summary || '').toLowerCase(),
-            button_type: (entry.button_type || '').toLowerCase(),
-            is_llm_generated: (entry.is_llm_generated ? 'yes' : 'no'),
-            originating_button_text: (entry.originating_button_text || '').toLowerCase(),
-            interface_source: (entry.interface_source || '').toLowerCase(),
-        };
-        return activeFilters.every(([col, val]) => (cellValues[col] || '').includes(val));
+    return data.filter(entry =>
+        activeFilters.every(([col, selectedSet]) => selectedSet.has(_getRawCellDisplayValue(entry, col)))
+    );
+}
+
+function _updateFilterButtonIndicators() {
+    document.querySelectorAll('.raw-col-filter-btn').forEach(btn => {
+        const col = btn.dataset.col;
+        const active = rawDataFilters[col] && rawDataFilters[col].size > 0;
+        btn.classList.toggle('text-blue-600', active);
+        btn.classList.toggle('font-bold', active);
+        btn.classList.toggle('text-gray-400', !active);
+        btn.title = active ? `Filter active (${rawDataFilters[col].size} selected) — click to edit` : 'Filter';
     });
+}
+
+function _openColumnFilterDropdown(col, anchorEl) {
+    const dropdown = document.getElementById('rawFilterDropdown');
+    const checkboxList = document.getElementById('rawFilterCheckboxList');
+    if (!dropdown || !checkboxList) return;
+    _rawFilterCurrentCol = col;
+
+    // Unique display values from full dataset, sorted
+    const valueSet = new Set();
+    currentReportData.forEach(e => {
+        const v = _getRawCellDisplayValue(e, col);
+        if (v !== '') valueSet.add(v);
+    });
+    const sortedValues = [...valueSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+    // Start with current active selection for this column
+    _rawFilterPendingSet = new Set(rawDataFilters[col] || []);
+
+    checkboxList.innerHTML = '';
+    if (!sortedValues.length) {
+        checkboxList.innerHTML = '<p class="text-xs text-gray-400 py-2 px-1">No values available.</p>';
+    } else {
+        sortedValues.forEach(val => {
+            const label = document.createElement('label');
+            label.className = 'flex items-center gap-2 cursor-pointer hover:bg-blue-50 px-1 py-0.5 rounded';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.value = val;
+            cb.checked = _rawFilterPendingSet.has(val);
+            cb.className = 'accent-blue-600 cursor-pointer';
+            cb.addEventListener('change', () => {
+                if (cb.checked) _rawFilterPendingSet.add(val);
+                else _rawFilterPendingSet.delete(val);
+            });
+            const span = document.createElement('span');
+            span.textContent = val || '(blank)';
+            span.className = 'text-sm text-gray-700 select-none';
+            label.append(cb, span);
+            checkboxList.appendChild(label);
+        });
+    }
+
+    // Position below the anchor button
+    const rect = anchorEl.getBoundingClientRect();
+    dropdown.style.top = `${rect.bottom + 2}px`;
+    dropdown.style.left = `${Math.min(rect.left, window.innerWidth - 220)}px`;
+    dropdown.classList.remove('hidden');
+}
+
+function _closeColumnFilterDropdown() {
+    document.getElementById('rawFilterDropdown')?.classList.add('hidden');
+    _rawFilterCurrentCol = null;
+}
+
+function _applyColumnFilter() {
+    if (!_rawFilterCurrentCol) return;
+    if (_rawFilterPendingSet.size === 0) {
+        delete rawDataFilters[_rawFilterCurrentCol];
+    } else {
+        rawDataFilters[_rawFilterCurrentCol] = new Set(_rawFilterPendingSet);
+    }
+    _updateFilterButtonIndicators();
+    if (currentReportData.length) renderReport(currentReportData, null, 'asc');
+    _closeColumnFilterDropdown();
 }
 
 function renderReport(data, columnToSort = null, direction = 'asc') {
