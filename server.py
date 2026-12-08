@@ -100,7 +100,7 @@ except ImportError:
     print(f"   Debug Mode: {DEBUG}")
 
 
-from fastapi import FastAPI, Request, HTTPException, Body, Path, Response, Header, Depends, UploadFile, File, Form
+from fastapi import FastAPI, Request, HTTPException, Body, Path, Query, Response, Header, Depends, UploadFile, File, Form
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -14596,8 +14596,40 @@ class PageActivityReportItem(BaseModel):
 
 
 
+def _filter_activity_log_by_date(log: list, start_date: Optional[str], end_date: Optional[str]) -> list:
+    """Filter an activity log list to entries within [start_date, end_date] (ISO strings). Returns the original list unchanged if either param is absent."""
+    if not start_date or not end_date:
+        return log
+
+    def _to_aware(s: str) -> dt:
+        parsed = dt.fromisoformat(s.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed
+
+    try:
+        start_dt = _to_aware(start_date)
+        end_dt = _to_aware(end_date)
+    except (ValueError, AttributeError):
+        return log
+    filtered = []
+    for entry in log:
+        ts = entry.get("timestamp")
+        if ts:
+            try:
+                if start_dt <= _to_aware(ts) <= end_dt:
+                    filtered.append(entry)
+            except (ValueError, AttributeError):
+                pass
+    return filtered
+
+
 @app.get("/api/audit/reports/tap-board-activity", response_model=List[PageActivityReportItem])
-async def get_tap_board_activity_report(current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]):
+async def get_tap_board_activity_report(
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)],
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+):
     """Board-level activity report for Tap Interface users.
 
     Unlike the scan global-page-activity endpoint this uses tap config boards
@@ -14611,6 +14643,7 @@ async def get_tap_board_activity_report(current_ids: Annotated[Dict[str, str], D
             return []
 
         activity_log = _prune_old_activity_entries(await load_button_activity_log(account_id, aac_user_id))
+        activity_log = _filter_activity_log_by_date(activity_log, start_date, end_date)
         tap_config = await load_tap_nav_config(account_id, aac_user_id)
 
         # Collect board names from tap config
@@ -14621,10 +14654,12 @@ async def get_tap_board_activity_report(current_ids: Annotated[Dict[str, str], D
                 if label and label.lower() != "home":
                     defined_board_names.add(label.lower())
 
-        # Count clicks for tap entries only, grouping by board (page_name)
+        # Count clicks for tap-style entries, grouping by board (page_name).
+        # Flutter tap interface sends 'tap' (same as web tap). Flutter scan sends 'flutter' — excluded here.
+        TAP_SOURCES = {"tap"}
         board_click_counts: Counter = Counter()
         for entry in activity_log:
-            if entry.get("interface_source") != "tap":
+            if entry.get("interface_source") not in TAP_SOURCES:
                 continue
             board = (entry.get("page_name") or "").strip().lower()
             if board and board != "home":
@@ -14681,7 +14716,11 @@ async def get_tap_board_names(current_ids: Annotated[Dict[str, str], Depends(get
 
 
 @app.get("/api/audit/reports/global-page-activity", response_model=List[PageActivityReportItem])
-async def get_global_page_activity_report(current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]):
+async def get_global_page_activity_report(
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)],
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+):
     """
     Generates a report of page visit counts, excluding 'home' for a specific user.
     Includes all defined pages, marking if they have been clicked.
@@ -14694,6 +14733,7 @@ async def get_global_page_activity_report(current_ids: Annotated[Dict[str, str],
             return []
 
         activity_log = _prune_old_activity_entries(await load_button_activity_log(account_id, aac_user_id))
+        activity_log = _filter_activity_log_by_date(activity_log, start_date, end_date)
         logging.info(f"DEBUG: Loaded activity_log for account {account_id} and  user {aac_user_id}. Number of entries: {len(activity_log)}")
         for i, entry in enumerate(activity_log):
             logging.info(f"DEBUG: Activity_log entry {i}: {entry.get('page_name')=}, {entry.get('button_text')=}")
@@ -14778,7 +14818,12 @@ async def get_all_page_names(current_ids: Annotated[Dict[str, str], Depends(get_
 
 
 @app.get("/api/audit/reports/page-button-activity/{page_name}")
-async def get_page_button_activity_report(current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)], page_name: str = Path(..., description="The name of the page to report on.")): # ADD user_i
+async def get_page_button_activity_report(
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)],
+    page_name: str = Path(..., description="The name of the page to report on."),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+):
     """
     Generates a report of button click activity for a specific page and user.
     Includes all defined static buttons for that page and any LLM-generated buttons clicked on that page.
@@ -14790,19 +14835,21 @@ async def get_page_button_activity_report(current_ids: Annotated[Dict[str, str],
             return []
 
         activity_log = _prune_old_activity_entries(await load_button_activity_log(account_id, aac_user_id))
+        activity_log = _filter_activity_log_by_date(activity_log, start_date, end_date)
         all_pages_data = await load_pages_from_file(account_id, aac_user_id)
 
-        target_page_data = next((p for p in all_pages_data if p.get("name") == page_name), None)
+        target_page_data = next((p for p in all_pages_data if (p.get("name") or "").strip().lower() == page_name.strip().lower()), None)
         if not target_page_data:
             logging.warning(f"Page '{page_name}' not found in pages.json for defined button analysis.")
 
-        report_items_dict = {} 
+        report_items_dict = {}
 
+        page_name_lower = page_name.strip().lower()
         page_specific_log = [
-            entry for entry in activity_log 
-            if entry.get("page_name") == page_name and entry.get("button_text") and
-               not entry.get("is_llm_generated", False) # Exclude LLM generated clicks
+            entry for entry in activity_log
+            if (entry.get("page_name") or "").strip().lower() == page_name_lower and entry.get("button_text")
         ]
+        logging.info(f"DEBUG button activity: queried page='{page_name}', total_log={len(activity_log)}, matched={len(page_specific_log)}, sample_page_names={list({e.get('page_name') for e in activity_log[:20]})}")
 
         if target_page_data:
             for static_button_def in target_page_data.get("buttons", []):
@@ -14826,7 +14873,6 @@ async def get_page_button_activity_report(current_ids: Annotated[Dict[str, str],
         logged_summaries = {} # Initialize logged_summaries
 
         
-        # Summaries are less relevant here as we only process non-LLM clicks now
         for log_entry in page_specific_log:
             btn_text = log_entry.get("button_text") # Define btn_text from log_entry
             if not btn_text: # Skip if button_text is missing in log
@@ -14841,13 +14887,16 @@ async def get_page_button_activity_report(current_ids: Annotated[Dict[str, str],
                  # If it's a defined static button, its clicks were already counted
                 # from the filtered log in the first loop. Just ensure the count is correct.
                 report_items_dict[btn_text].clicks = total_clicks # Total non-LLM clicks for this text 
-            else: 
-                # If the button text is not defined static, it's a non-LLM click
-                # on a button that isn't in pages.json for this page.
-                source_type = "Clicked (Not Defined Static)"
+            else:
+                # Determine source type from log entries for this button text
+                is_dynamic = any(
+                    e.get("is_llm_generated") or e.get("button_type") in ("dynamic", "phrase")
+                    for e in page_specific_log if e.get("button_text") == btn_text
+                )
+                source_type = "Dynamic" if is_dynamic else "Clicked (Not Defined Static)"
                 report_items_dict[btn_text] = PageButtonReportItem(
                     button_text=btn_text,
-                    button_summary=logged_summaries.get(btn_text), # Use the summary from the log
+                    button_summary=logged_summaries.get(btn_text),
                     clicks=total_clicks,
                     source_type=source_type
                 )
@@ -14943,6 +14992,159 @@ async def get_activity_report_endpoint(start_date: str, end_date: str, current_i
     except Exception as e:
         logging.error(f"Error generating activity report for account {account_id} and user {aac_user_id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+
+
+# /api/audit/ai-analysis
+@app.get("/api/audit/ai-analysis")
+async def get_audit_ai_analysis(
+    start_date: str = Query(...),
+    end_date: str = Query(...),
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)] = None,
+):
+    aac_user_id = current_ids["aac_user_id"]
+    account_id = current_ids["account_id"]
+    try:
+        start_dt = dt.fromisoformat(start_date.replace("Z", "+00:00"))
+        end_dt = dt.fromisoformat(end_date.replace("Z", "+00:00"))
+
+        activity_log = _prune_old_activity_entries(await load_button_activity_log(account_id, aac_user_id))
+        filtered = []
+        for entry in activity_log:
+            ts = entry.get("timestamp")
+            if ts:
+                try:
+                    entry_dt = dt.fromisoformat(ts.replace("Z", "+00:00"))
+                    if start_dt <= entry_dt <= end_dt:
+                        filtered.append(entry)
+                except ValueError:
+                    pass
+
+        if not filtered:
+            return JSONResponse(content={"analysis": "No activity data found for the selected date range. Please try a broader range or refresh the raw data first."})
+
+        # Build summary statistics for the prompt
+        from collections import Counter
+        VIRTUAL_PAGES = {"partner question"}  # dynamically generated, not real boards
+        total = len(filtered)
+        interface_counts: Counter = Counter(e.get("interface_source") or "scan" for e in filtered)
+        # Exclude virtual pages from page stats so the LLM doesn't misinterpret them
+        real_entries = [e for e in filtered if (e.get("page_name") or "").strip().lower() not in VIRTUAL_PAGES]
+        page_counts: Counter = Counter((e.get("page_name") or "unknown").strip() for e in real_entries)
+        dynamic_entries = [e for e in real_entries if e.get("is_llm_generated") or e.get("button_type") in ("dynamic", "phrase")]
+        something_else_entries = [e for e in real_entries if e.get("button_type") == "something_else" or (e.get("button_text") or "").lower() == "something else"]
+        wake_word_entries = [e for e in filtered if e.get("page_context_prompt") and e.get("is_llm_generated")]
+
+        # Top pages
+        top_pages = page_counts.most_common(10)
+        page_lines = "\n".join(f"  - {name}: {cnt} clicks" for name, cnt in top_pages)
+
+        # Top buttons per page (top 5 pages, excluding virtual boards)
+        btn_section_lines = []
+        for page_name, _ in top_pages[:5]:
+            page_entries = [e for e in real_entries if (e.get("page_name") or "").strip() == page_name]
+            btn_counts: Counter = Counter(e.get("button_text", "") for e in page_entries if e.get("button_text"))
+            top_btns = btn_counts.most_common(8)
+            if top_btns:
+                btn_section_lines.append(f"  {page_name}:")
+                for btn, cnt in top_btns:
+                    btn_type = next((e.get("button_type") for e in page_entries if e.get("button_text") == btn), "")
+                    is_dyn = next((e.get("is_llm_generated") for e in page_entries if e.get("button_text") == btn), False)
+                    type_label = "dynamic" if is_dyn or btn_type in ("dynamic", "phrase") else btn_type or "static"
+                    btn_section_lines.append(f"    - \"{btn}\" ({cnt}x, {type_label})")
+        btn_section = "\n".join(btn_section_lines) or "  No button detail available."
+
+        # Dynamic usage by page
+        dyn_by_page: Counter = Counter((e.get("page_name") or "unknown").strip() for e in dynamic_entries)
+        dyn_lines = "\n".join(f"  - {p}: {c}" for p, c in dyn_by_page.most_common(8)) or "  None"
+
+        # Wake word Q&A sample (up to 10)
+        ww_lines = []
+        for e in wake_word_entries[:10]:
+            q = (e.get("page_context_prompt") or "").strip()
+            a = (e.get("button_text") or "").strip()
+            if q and a:
+                ww_lines.append(f"  Q: \"{q}\" → A: \"{a}\"")
+        ww_section = "\n".join(ww_lines) or "  No wake word interactions recorded."
+
+        # Something Else usage by page
+        se_by_page: Counter = Counter((e.get("page_name") or "unknown").strip() for e in something_else_entries)
+        se_lines = "\n".join(f"  - {p}: {c}" for p, c in se_by_page.most_common(8)) or "  None"
+
+        date_label = f"{start_dt.strftime('%b %-d, %Y')} – {end_dt.strftime('%b %-d, %Y')}"
+        interface_label = ", ".join(f"{src}: {cnt}" for src, cnt in interface_counts.most_common())
+
+        prompt = f"""You are analyzing AAC (Augmentative and Alternative Communication) usage data to help a care team understand how well the application is working for a user and identify opportunities for improvement.
+
+## Important: How This Application Works
+Every page/board in this application has BOTH static buttons (pre-defined vocabulary) AND a dynamic row of AI-generated buttons at the bottom. Dynamic button usage on a page does NOT mean that page lacks static vocabulary — it means the user is engaging with AI-generated options in addition to their static ones. Dynamic usage is a sign of active, flexible communication.
+
+"Partner Question" is NOT a real page — it is a virtual board generated automatically whenever the Wake Word feature is used. Any clicks logged under "Partner Question" are wake word responses and should be interpreted in that context only.
+
+"More Options" / Something Else requests indicate the user wanted to communicate something not covered by either the static or current dynamic options on that page.
+
+The data covers {date_label}.
+
+## Usage Overview
+- Total button interactions: {total}
+- Interface(s) used: {interface_label}
+- Dynamic/LLM-generated interactions: {len(dynamic_entries)} ({round(len(dynamic_entries)/total*100)}% of total)
+- "More Options" / Something Else requests: {len(something_else_entries)}
+- Wake word partner interactions: {len(wake_word_entries)}
+
+## Page / Board Activity (most to least active)
+{page_lines}
+
+## Most-Used Buttons by Page
+{btn_section}
+
+## Dynamic Button Usage by Page
+(How often the user selected AI-generated options on each page — reflects active use of flexible vocabulary)
+{dyn_lines}
+
+## Wake Word Partner Q&A Interactions
+{ww_section}
+
+## "More Options" / Something Else Requests by Page
+(Indicates the user needed something beyond both static and current dynamic options)
+{se_lines}
+
+---
+
+Please provide your analysis in the following sections:
+
+### 1. Communication Profile
+Describe the user's apparent communication patterns, primary topics, and interaction style based on the data.
+
+### 2. Application Effectiveness
+What is working well for this user? Where does the current vocabulary and board layout appear to be supporting their communication effectively?
+
+### 3. Vocabulary & Coverage Gaps
+Where does the data suggest unmet vocabulary needs? Base this on "More Options" requests and the topics/themes of dynamic buttons selected — not on the presence of dynamic usage itself (since all pages have dynamic rows by design).
+
+### 4. Top Priorities for Improvement
+List 3–5 specific, actionable improvements to implement, ranked by impact. Be concrete (e.g. "Add static buttons for X on the Y board").
+
+### 5. User Profile Update Recommendations
+Based on usage patterns, what information should be added or updated in the user profile to improve AI-generated vocabulary suggestions? (e.g., topics, interests, communication contexts, people they interact with regularly)
+
+### 6. Partner Interaction Insights
+What do the wake word question patterns reveal about the user's social communication contexts and partner interaction needs?
+
+Keep the analysis practical and grounded in the data. Use plain language and specific examples from the data where possible."""
+
+        analysis_text = await _generate_gemini_content_with_fallback(
+            prompt_text=prompt,
+            generation_config={"temperature": 0.4, "max_output_tokens": 2048, "thinking_config": {"thinking_budget": 0}},
+            account_id=account_id,
+            aac_user_id=aac_user_id,
+        )
+        return JSONResponse(content={"analysis": analysis_text})
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Error generating AI analysis for {account_id}/{aac_user_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Error generating analysis: {str(e)}")
 
 
 # --- Request Body Model for User Registration ---
