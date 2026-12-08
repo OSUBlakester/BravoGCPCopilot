@@ -85,6 +85,9 @@ let currentReportData = []; // for sorting and export
 let currentButtonActivityData = []; // aggregated page-button data (for type filtering)
 let currentPageRawEntries = [];     // raw activity entries for the current page (for pool_page filtering)
 let activeButtonFilter = null;      // null | {dim: 'type'|'pool_page', value: string|number}
+let tapButtonChartType = 'bar';     // 'bar' | 'pie' for the Button Clicks Chart
+let rawDataFilters = {};            // col key → lowercase filter string
+let currentFilteredReportData = []; // current filtered view of currentReportData (used for CSV export)
 
 function downloadCSV(filename, headers, rows) {
     const escape = v => '"' + String(v).replace(/"/g, '""') + '"';
@@ -150,9 +153,10 @@ async function initializePage() {
         const exportRawDataButton = document.getElementById('exportRawDataButton');
         if (exportRawDataButton) {
             exportRawDataButton.addEventListener('click', () => {
-                if (!currentReportData || !currentReportData.length) { alert('No data to export. Refresh Raw Data first.'); return; }
+                const exportData = currentFilteredReportData.length ? currentFilteredReportData : currentReportData;
+                if (!exportData || !exportData.length) { alert('No data to export. Refresh Raw Data first.'); return; }
                 const headers = ['Timestamp','Page','Button Text','Question','Button Summary','Type','LLM Generated','Originating Button','Source'];
-                const rows = currentReportData.map(e => [
+                const rows = exportData.map(e => [
                     new Date(e.timestamp).toLocaleString(), e.page_name || '', e.button_text || '',
                     _isWakeWordEntry(e) ? _extractWakeWordQuestion(e) : '',
                     e.button_summary || '', e.button_type || '',
@@ -219,8 +223,23 @@ async function initializePage() {
     });
     if (tapButtonReportBtn) tapButtonReportBtn.addEventListener('click', fetchAndRenderTapButtonActivity);
 
+    const tapButtonChartToggle = document.getElementById('toggleTapButtonChartTypeButton');
+    if (tapButtonChartToggle) tapButtonChartToggle.addEventListener('click', () => {
+        tapButtonChartType = tapButtonChartType === 'bar' ? 'pie' : 'bar';
+        tapButtonChartToggle.textContent = tapButtonChartType === 'bar' ? 'Show Pie Chart' : 'Show Bar Chart';
+        if (currentButtonActivityData.length) _renderButtonActivityView(activeButtonFilter);
+    });
+
     const filterClearBtn = document.getElementById('buttonActivityFilterClear');
     if (filterClearBtn) filterClearBtn.addEventListener('click', () => _applyButtonFilter(null));
+
+    // Raw Data column filters
+    document.querySelectorAll('.raw-filter-input').forEach(input => {
+        input.addEventListener('input', () => {
+            rawDataFilters[input.dataset.col] = input.value.trim().toLowerCase();
+            if (currentReportData.length) renderReport(currentReportData, null, 'asc');
+        });
+    });
 
     const wakeWordReportBtn = document.getElementById('fetchWakeWordReportButton');
     if (wakeWordReportBtn) wakeWordReportBtn.addEventListener('click', fetchAndRenderWakeWordActivity);
@@ -385,6 +404,9 @@ async function fetchAuditReport() {
 
         const reportData = await response.json();
         currentReportData = reportData; // Store for sorting
+        // Clear any active column filters so a fresh load shows all data
+        rawDataFilters = {};
+        document.querySelectorAll('.raw-filter-input').forEach(inp => { inp.value = ''; });
         renderReport(reportData);
         // Auto-show the raw data table so the user doesn't need a second click
         if (rawDataTableContainer) {
@@ -400,41 +422,61 @@ async function fetchAuditReport() {
     }
 }
 
+function _applyRawDataFilters(data) {
+    const activeFilters = Object.entries(rawDataFilters).filter(([, v]) => v);
+    if (!activeFilters.length) return data;
+    return data.filter(entry => {
+        const question = _isWakeWordEntry(entry) ? _extractWakeWordQuestion(entry) : '';
+        const cellValues = {
+            timestamp: new Date(entry.timestamp).toLocaleString().toLowerCase(),
+            page_name: (entry.page_name || '').toLowerCase(),
+            button_text: (entry.button_text || '').toLowerCase(),
+            question: question.toLowerCase(),
+            button_summary: (entry.button_summary || '').toLowerCase(),
+            button_type: (entry.button_type || '').toLowerCase(),
+            is_llm_generated: (entry.is_llm_generated ? 'yes' : 'no'),
+            originating_button_text: (entry.originating_button_text || '').toLowerCase(),
+            interface_source: (entry.interface_source || '').toLowerCase(),
+        };
+        return activeFilters.every(([col, val]) => (cellValues[col] || '').includes(val));
+    });
+}
+
 function renderReport(data, columnToSort = null, direction = 'asc') {
     reportTableBody.innerHTML = ''; // Clear previous results
 
     if (!Array.isArray(data) || data.length === 0) {
         reportTableBody.innerHTML = '<tr><td colspan="9" class="table-cell text-center">No data found for the selected period.</td></tr>';
+        currentFilteredReportData = [];
         return;
     }
 
-    // Sort data
+    // Apply column filters
+    const filtered = _applyRawDataFilters(data);
+    currentFilteredReportData = filtered;
+
+    if (!filtered.length) {
+        reportTableBody.innerHTML = '<tr><td colspan="9" class="table-cell text-center text-gray-400">No rows match the current filters.</td></tr>';
+        return;
+    }
+
+    // Sort filtered data
     if (columnToSort) {
-        data.sort((a, b) => {
+        filtered.sort((a, b) => {
             let valA = a[columnToSort];
             let valB = b[columnToSort];
-
-            // Handle different data types for sorting
-            if (columnToSort === 'timestamp') {
-                valA = new Date(valA);
-                valB = new Date(valB);
-            } else if (typeof valA === 'string') {
-                valA = valA.toLowerCase();
-                valB = valB.toLowerCase();
-            } else if (typeof valA === 'boolean') {
-                valA = valA ? 1 : 0;
-                valB = valB ? 1 : 0;
-            }
-
+            if (columnToSort === 'timestamp') { valA = new Date(valA); valB = new Date(valB); }
+            else if (typeof valA === 'string') { valA = valA.toLowerCase(); valB = valB.toLowerCase(); }
+            else if (typeof valA === 'boolean') { valA = valA ? 1 : 0; valB = valB ? 1 : 0; }
             if (valA < valB) return direction === 'asc' ? -1 : 1;
             if (valA > valB) return direction === 'asc' ? 1 : -1;
             return 0;
         });
-    } else { // Default sort by timestamp descending
-        data.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    } else {
+        filtered.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
     }
 
-    data.forEach(entry => {
+    filtered.forEach(entry => {
         const row = reportTableBody.insertRow();
 
         const timestampCell = row.insertCell();
@@ -1103,10 +1145,21 @@ function _renderButtonActivityView(filter) {
         const labels = displayData.map(d => d.button_text);
         const values = displayData.map(d => d.clicks);
         const colors = labels.map((_, i) => `hsl(${(i * 53 + 200) % 360}, 60%, 55%)`);
+        const isPie = tapButtonChartType === 'pie';
         tapButtonChartInstance = new Chart(canvas.getContext('2d'), {
-            type: 'bar',
+            type: tapButtonChartType,
             data: { labels, datasets: [{ label: 'Clicks', data: values, backgroundColor: colors }] },
-            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { maxRotation: 45 } } } },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: isPie } },
+                ...(isPie ? {} : {
+                    scales: {
+                        x: { ticks: { maxRotation: 45 } },
+                        y: { ticks: { stepSize: 1, precision: 0, callback: v => Number.isInteger(v) ? v : null } }
+                    }
+                }),
+            },
         });
     }
     const list = document.getElementById('tapButtonActivityList');

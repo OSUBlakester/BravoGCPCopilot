@@ -396,7 +396,10 @@
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div class="h-96">
-                        <h3 class="text-lg font-medium mb-2 text-gray-600">Button Clicks Chart</h3>
+                        <div class="flex items-center justify-between mb-2">
+                            <h3 class="text-lg font-medium text-gray-600">Button Clicks Chart</h3>
+                            <button id="toggleTapButtonChartTypeButton" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 font-medium py-1 px-2 rounded border border-gray-300">Show Pie Chart</button>
+                        </div>
                         <canvas id="tapButtonActivityChart"></canvas>
                     </div>
                     <div>
@@ -497,6 +500,17 @@
                             <th class="table-cell table-header">LLM Generated?</th>
                             <th class="table-cell table-header">Originating Button</th>
                             <th class="table-cell table-header">Source</th>
+                        </tr>
+                        <tr id="rawDataFilterRow" class="bg-blue-50">
+                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="timestamp"></th>
+                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="page_name"></th>
+                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="button_text"></th>
+                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="question"></th>
+                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="button_summary"></th>
+                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="button_type"></th>
+                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="is_llm_generated"></th>
+                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="originating_button_text"></th>
+                            <th class="table-cell py-1 px-1"><input type="text" placeholder="Filter…" class="raw-filter-input w-full text-xs border border-gray-300 rounded px-1 py-0.5 font-normal" data-col="interface_source"></th>
                         </tr>
                     </thead>
                     <tbody id="reportTableBody" class="bg-white divide-y divide-gray-200">
