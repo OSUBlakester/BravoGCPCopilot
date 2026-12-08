@@ -494,13 +494,13 @@
             </div>
 
             <!-- Excel-style column filter dropdown (shared across all columns) -->
-            <div id="rawFilterDropdown" class="hidden fixed z-50 bg-white border border-gray-300 rounded-lg shadow-xl flex flex-col" style="min-width:200px; max-width:280px;">
-                <div class="px-3 py-2 border-b border-gray-200 flex items-center gap-3">
+            <div id="rawFilterDropdown" class="hidden fixed z-50 bg-white border border-gray-300 rounded-lg shadow-xl flex flex-col" style="min-width:200px; max-width:280px; max-height:320px;">
+                <div class="px-3 py-2 border-b border-gray-200 flex items-center gap-3 flex-shrink-0">
                     <button id="rawFilterSelectAll" class="text-xs text-blue-600 hover:underline font-medium">Select All</button>
                     <button id="rawFilterClearAll" class="text-xs text-red-500 hover:underline font-medium">Clear</button>
                 </div>
-                <div id="rawFilterCheckboxList" class="overflow-y-auto p-2 space-y-0.5" style="max-height:220px;"></div>
-                <div class="px-3 py-2 border-t border-gray-200 flex gap-2">
+                <div id="rawFilterCheckboxList" class="overflow-y-auto p-2 space-y-0.5 flex-1"></div>
+                <div class="px-3 py-2 border-t border-gray-200 flex gap-2 flex-shrink-0">
                     <button id="rawFilterApply" class="flex-1 bg-blue-600 text-white text-xs py-1.5 rounded hover:bg-blue-700 font-medium">Apply</button>
                     <button id="rawFilterClose" class="flex-1 bg-gray-100 text-gray-700 text-xs py-1.5 rounded hover:bg-gray-200 font-medium">Close</button>
                 </div>

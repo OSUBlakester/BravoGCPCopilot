@@ -532,9 +532,14 @@ function _openColumnFilterDropdown(col, anchorEl) {
         });
     }
 
-    // Position below the anchor button
+    // Position below the anchor; flip upward if too close to the bottom of the viewport
     const rect = anchorEl.getBoundingClientRect();
-    dropdown.style.top = `${rect.bottom + 2}px`;
+    const maxH = 320;
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const top = spaceBelow >= Math.min(maxH, 150)
+        ? rect.bottom + 2
+        : Math.max(8, rect.top - Math.min(maxH, spaceBelow < 150 ? maxH : spaceBelow) - 2);
+    dropdown.style.top = `${top}px`;
     dropdown.style.left = `${Math.min(rect.left, window.innerWidth - 220)}px`;
     dropdown.classList.remove('hidden');
 }
