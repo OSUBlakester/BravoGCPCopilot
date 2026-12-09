@@ -2563,6 +2563,10 @@ function _closeCopyButtonModal() {
     document.getElementById('copyButtonModal').classList.add('hidden');
     _copySourceBtn = null;
     _copyDestPageName = null;
+    const confirmBtn = document.getElementById('copyStep2ConfirmBtn');
+    if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.innerHTML = '<i class="fas fa-copy"></i> Copy'; }
+    document.getElementById('copyStep1').style.display = '';
+    document.getElementById('copyStep2').style.display = 'none';
 }
 
 function _copyAdvanceToStep2() {
