@@ -365,6 +365,7 @@ template_user_data_paths = {
             {"row": 0,"col": 12,"text": "Favorite Topics", "LLMQuery": "", "targetPage": "!favorites", "queryType": "", "speechPhrase": None, "customAudioFile": None, "hidden": False},
             {"row": 0,"col": 13,"text": "Free Style", "targetPage": "!freestyle", "queryType": "", "speechPhrase": "I'm picking my words.  Give me a minute:", "customAudioFile": None, "hidden": False},
             {"row": 0,"col": 14,"text": "My Mood", "targetPage": "!mood", "queryType": "", "speechPhrase": "I want to update how I'm feeling", "customAudioFile": None, "hidden": False},
+            {"row": 0,"col": 15,"text": "Follow Up", "LLMQuery": "Review the user's recent conversations and generate #LLMOptions natural follow-up topics, statements, or questions the user could raise to continue or build on those earlier discussions. Prioritize conversations that happened at or near the user's current location. Each option should be phrased in first person as if the user is naturally picking up an earlier thread, adding to something they said before, or asking a follow-up to a question that was raised.", "targetPage": "", "queryType": "followup", "speechPhrase": "I want to follow up on something we talked about", "customAudioFile": None, "hidden": False},
         ]
     },
     {
@@ -3299,24 +3300,22 @@ Analyze the provided context to create helpful, personalized suggestions."""
         """
         Builds the DELTA context - dynamic data that changes frequently.
         This is passed as standard input text with each request (NOT cached).
-        
+
         Includes:
         - Current mood (changes frequently)
         - Current location/people/activity (changes per request)
         - Current date and diary entries (date-sensitive; query-sensitive)
-        - Recent chat history (last 10 turns)
-        - User pages (frequently edited)
+        - Chat history ONLY for Follow Up requests (keyword-triggered; excluded otherwise to reduce token cost)
         """
         logging.info(f"⚡ Building DELTA context (dynamic data) for {account_id}/{aac_user_id}...")
-        
+
         query_hint_lower = str(query_hint or "").lower()
 
-        # Fetch dynamic data
-        # NOTE: chat_history uses recent messages (CHAT_HISTORY_ACTIVE_DAYS) to match BASE context
+        # Fetch dynamic data — chat_history excluded from base fetch to reduce token cost on every call.
+        # It is loaded on demand below only when the query explicitly needs it (Follow Up button).
         # NOTE: pages moved to BASE cache (they rarely change, but are huge)
         tasks = {
             "user_current": load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT),
-            "chat_history": load_recent_chat_history(account_id, aac_user_id, days=CHAT_HISTORY_ACTIVE_DAYS),
             "consent": load_consent(account_id, aac_user_id),
         }
         if include_rich_context:
@@ -3588,55 +3587,24 @@ Undated Diary Entries (use cautiously, max 5):
 
         delta_parts.append("\n🎉 " + celebrations_context + "\n")
         
-        # CHAT HISTORY: rich mode keeps full recent history, fast mode keeps a compact tail.
-        # This significantly reduces cache size/cost since messages change frequently
-        if context_data["chat_history"]:
-            recent_messages = context_data["chat_history"]
-
-            if not include_rich_context:
-                compact_messages: List[Dict[str, Any]] = []
-                for msg in recent_messages[-8:]:
-                    if not isinstance(msg, dict):
-                        continue
-                    compact_messages.append({
-                        "question": str(msg.get("question", ""))[:120],
-                        "response": str(msg.get("response", ""))[:180],
-                        "timestamp": msg.get("timestamp"),
-                    })
+        # CHAT HISTORY: only included when the query explicitly requests a follow-up on past conversations.
+        # Excluded from all other calls to reduce non-cached token cost (the base cache already carries
+        # the chat_narrative summary with extracted facts and preferences).
+        _followup_keywords = [
+            "recent conversations", "recently communicated", "follow-up topics",
+            "follow up on", "pick up an earlier", "build on earlier",
+        ]
+        if any(kw in query_hint_lower for kw in _followup_keywords):
+            recent_messages = await load_recent_chat_history(account_id, aac_user_id, days=CHAT_HISTORY_ACTIVE_DAYS)
+            if recent_messages:
                 delta_parts.append(
-                    f"\n💬 RECENT CHAT SNAPSHOT (FAST MODE, last {len(compact_messages)} messages):\n"
-                    f"{json.dumps(compact_messages, indent=2)}\n"
+                    f"\n💬 RECENT CHAT HISTORY (Last {CHAT_HISTORY_ACTIVE_DAYS} days, {len(recent_messages)} messages):\n"
+                    f"{json.dumps(recent_messages, indent=2)}\n"
                 )
-                delta_string = "\n".join(delta_parts)
-                logging.warning(
-                    f"✅ DELTA context (FAST) for {account_id}/{aac_user_id} is {len(delta_string)} chars "
-                    f"(~{len(delta_string)//4} tokens)"
+                logging.info(
+                    f"Including {len(recent_messages)} chat history messages (follow-up request) "
+                    f"for {account_id}/{aac_user_id}"
                 )
-                logging.warning(f"📋 DELTA PREVIEW (first 500 chars): {delta_string[:500]}")
-                return delta_string
-            
-            # Extract jokes from recent messages for explicit repetition avoidance
-            recent_jokes = []
-            for msg in recent_messages:
-                response = msg.get("response", "").lower()
-                # Check if it's likely a joke (contains common joke patterns)
-                if any(pattern in response for pattern in ["why did", "what do you call", "how do you", "what's the difference"]):
-                    # Extract the full joke text
-                    joke_text = msg.get("response", "")[:200]  # First 200 chars
-                    if joke_text:
-                        recent_jokes.append(joke_text)
-            
-            # Add explicit joke avoidance warning if jokes were found
-            if recent_jokes:
-                joke_warning = "⚠️ CRITICAL - AVOID THESE RECENTLY USED JOKES:\n"
-                for i, joke in enumerate(recent_jokes[:10], 1):  # Max 10 most recent
-                    joke_warning += f"  {i}. {joke}\n"
-                joke_warning += "\n🚫 DO NOT generate any of these jokes again. Create COMPLETELY NEW and DIFFERENT jokes.\n"
-                delta_parts.append(f"--- Recently Used Jokes (DO NOT REPEAT) ---\n{joke_warning}\n")
-            
-            delta_parts.append(f"\n💬 RECENT CHAT HISTORY (Last {CHAT_HISTORY_ACTIVE_DAYS} days, {len(recent_messages)} messages):\n{json.dumps(recent_messages, indent=2)}\n")
-            logging.warning(f"✅ Including ALL {len(recent_messages)} recent messages in DELTA (not cached)")
-            logging.warning(f"📊 Chat history size: {len(json.dumps(recent_messages))} chars")
         
         # User-defined pages moved to BASE cache (too large for DELTA)
         
@@ -14500,7 +14468,15 @@ async def record_chat_history_endpoint(payload: ChatHistoryPayload, current_ids:
             return JSONResponse(content={"message": "Chat history recording skipped — parental consent required."})
 
         timestamp = dt.now().isoformat()
-        
+
+        # Fetch current location to tag the entry (used by Follow Up button to filter by location)
+        _entry_location = ""
+        try:
+            _current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT)
+            _entry_location = (_current_state or {}).get("location", "") or ""
+        except Exception:
+            pass
+
         # Save basic entry immediately (fast - no classification needed)
         log_entry = {
             "timestamp": timestamp,
@@ -14516,7 +14492,9 @@ async def record_chat_history_endpoint(payload: ChatHistoryPayload, current_ids:
                 "age_days": 0
             }
         }
-        
+        if _entry_location:
+            log_entry["location"] = _entry_location
+
         # Load and save immediately
         history = await load_chat_history(account_id, aac_user_id)
         history.append(log_entry)
