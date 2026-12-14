@@ -158,9 +158,11 @@ from google.cloud.firestore_v1 import Client as FirestoreClient # Alias to avoid
 from routes import router as static_router # Import static pages router
 from jokes_system import jokes_db, JokesDatabase, bulk_import_icanhazdadjoke, cleanup_joke_quotes
 try:
-    from scratch_pools import CATEGORY_STATIC_POOLS, WORD_VARIANTS
+    from scratch_pools import CATEGORY_STATIC_POOLS, WORD_VARIANTS, POOL_FITZGERALD_COLORS, POOL_CATEGORY_DEFAULT_FITZ
 except ImportError:
     CATEGORY_STATIC_POOLS = {}
+    POOL_FITZGERALD_COLORS = {}
+    POOL_CATEGORY_DEFAULT_FITZ = {}
 
 try:
     from static_image_assignments import STATIC_IMAGE_ASSIGNMENTS
@@ -1885,7 +1887,8 @@ DEFAULT_SETTINGS = {
     "regenerate_boards": False,
     "mascot": "buddy",
     "customMoodOptions": None,
-    "actionButtonConfig": None
+    "actionButtonConfig": None,
+    "bravoAssistEnabled": False,  # Bravo Assist admin voice command feature
 }
 
 
@@ -9080,6 +9083,7 @@ class SettingsModel(BaseModel):
     mascot: Optional[str] = Field(None, description="Mascot character for button images (e.g., 'bobby', 'bonnie', 'buddy').")
     customMoodOptions: Optional[List[Dict[str, str]]] = Field(None, description="Custom list of mood options (name + emoji). Null means use built-in defaults.")
     actionButtonConfig: Optional[List[Dict[str, Any]]] = Field(None, description="Ordered list of action toolbar buttons with id and enabled flag.")
+    bravoAssistEnabled: Optional[bool] = Field(None, description="Enable Bravo Assist admin voice command feature.")
 
 
     @field_validator('wakeWordInterjection', 'wakeWordName', 'CountryCode', mode='before')
@@ -9488,6 +9492,7 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
                                 'hidden': False,
                                 'prompt_category': f'after_{word_key}',
                                 'dynamic_rows': tap_dynamic_rows,
+                                'fitzgeraldColorCoding': True,
                                 'llm_prompt': (
                                     f'Generate short words and phrases that commonly follow '
                                     f'"{word}" in everyday AAC communication. '
@@ -9518,12 +9523,13 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
                     buttons = []
                     for idx, word in enumerate(pool):
                         word_key = _pool_key(str(word))
+                        _fitz_hex_init = _get_fitz_hex_for_pool_word(word, bpk)
                         target_id = all_board_by_pool_key.get(word_key)
                         if target_id:
-                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'navigate')
+                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'navigate', fitz_hex=_fitz_hex_init)
                             btn['target_board_id'] = target_id
                         else:
-                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'do_nothing')
+                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'do_nothing', fitz_hex=_fitz_hex_init)
                         buttons.append(btn)
                     board['buttons'] = buttons
 
@@ -24706,6 +24712,24 @@ async def _ensure_static_image_index(mascot: str) -> Dict[str, str]:
     return await _build_static_image_index(mc)
 
 
+_FITZ_COLOR_HEX = {
+    'yellow': '#FFF176',
+    'orange': '#FFCC80',
+    'blue':   '#90CAF9',
+    'green':  '#A5D6A7',
+    'pink':   '#F48FB1',
+    'white':  '#F5F5F5',
+}
+
+
+def _get_fitz_hex_for_pool_word(word: str, pool_key: str) -> str:
+    """Return Fitzgerald hex for a pool word, or '#FFFFFF' if not found."""
+    color_name = POOL_FITZGERALD_COLORS.get(str(word).strip().lower())
+    if color_name:
+        return _FITZ_COLOR_HEX.get(color_name, '#FFFFFF')
+    return POOL_CATEGORY_DEFAULT_FITZ.get(pool_key, '#FFFFFF')
+
+
 def _make_pool_button_entry(
     pool_idx: int,
     word: str,
@@ -24713,13 +24737,14 @@ def _make_pool_button_entry(
     is_overflow: bool,
     grid_cols: int,
     default_button_action: str,
+    fitz_hex: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create a single static pool button dict (shared between regenerate_boards and backfill)."""
     variants = WORD_VARIANTS.get(str(word).strip().lower(), {})
     btn: Dict[str, Any] = {
         'id': f"btn_{board_id}_pool_{pool_idx}",
         'label': word,
-        'background_color': '#FFFFFF',
+        'background_color': fitz_hex if fitz_hex else '#FFFFFF',
         'text_color': '#000000',
         'after_selection': default_button_action,
         'button_type': 'static',
@@ -25556,13 +25581,15 @@ async def _assign_images_to_tap_config(
                 for b in pool_btns
                 if isinstance(b, dict) and b.get('pool_index') is not None
             }
+            _bpk = _pool_key(str(board.get('prompt_category') or '')) or _pool_key(str(board.get('label') or ''))
             new_buttons = []
             for idx, word in enumerate(pool):
-                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action)
+                fitz_hex = _get_fitz_hex_for_pool_word(word, _bpk)
+                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action, fitz_hex=fitz_hex)
                 ex = existing_by_label.get(str(word).strip().lower()) or existing_by_pool_idx.get(idx)
                 if ex:
-                    for preserve in ('image_url', 'custom_audio_file', 'background_color', 'text_color',
-                                     'after_selection', 'target_board_id'):
+                    for preserve in ('image_url', 'custom_audio_file', 'text_color',
+                                     'after_selection', 'target_board_id', 'fitzgeraldColor'):
                         if ex.get(preserve) is not None:
                             btn[preserve] = ex[preserve]
                 new_buttons.append(btn)
@@ -26992,6 +27019,7 @@ class TapBoardButton(BaseModel):
     hidden: bool = Field(default=False, description="Whether button is hidden")
     plural: Optional[str] = Field(None, description="Plural form of button label")
     past_tense: Optional[str] = Field(None, description="Past tense form of button label")
+    fitzgeraldColor: Optional[str] = Field(None, description="Modified Fitzgerald Key color category")
 
 
 class TapBoard(BaseModel):
@@ -27082,6 +27110,14 @@ class TapBoardCreateRequest(BaseModel):
     created_during_migration: bool = Field(False, description="Board was created during TouchChat migration and has not yet been configured")
     dynamic_rows: Optional[int] = Field(None, description="Number of AI-generated dynamic rows at bottom of board; None = use global setting")
     is_customized: bool = Field(False, description="Whether this board has been manually customized")
+    fitzgeraldColorCoding: Optional[bool] = Field(False, description="Whether Fitzgerald color coding is enabled for this board")
+    board_type_override: Optional[str] = Field(None, description="Override board_type (e.g. 'location')")
+    location_name: Optional[str] = Field(None, description="Location name for location boards")
+    people_present: Optional[str] = Field(None, description="People present for location boards")
+    activity: Optional[str] = Field(None, description="Activity for location boards")
+    language_override: Optional[str] = Field(None, description="Language override for location boards")
+    location_exclusions: Optional[str] = Field(None, description="Exclusions for location boards")
+    max_location_options: Optional[int] = Field(None, description="Max options for location boards")
 
 
 class TapBoardUpdateRequest(BaseModel):
@@ -27104,6 +27140,13 @@ class TapBoardUpdateRequest(BaseModel):
     created_during_migration: bool = Field(False, description="Board was created during TouchChat migration and has not yet been configured")
     dynamic_rows: Optional[int] = Field(None, description="Number of AI-generated dynamic rows at bottom of board; None = use global setting")
     is_customized: bool = Field(False, description="Whether this board has been manually customized")
+    fitzgeraldColorCoding: Optional[bool] = Field(False, description="Whether Fitzgerald color coding is enabled for this board")
+    location_name: Optional[str] = Field(None, description="Location name for location boards")
+    people_present: Optional[str] = Field(None, description="People present for location boards")
+    activity: Optional[str] = Field(None, description="Activity for location boards")
+    language_override: Optional[str] = Field(None, description="Language override for location boards")
+    location_exclusions: Optional[str] = Field(None, description="Exclusions for location boards")
+    max_location_options: Optional[int] = Field(None, description="Max options for location boards")
 
 
 class ConvertAIBoardsToStaticRequest(BaseModel):
@@ -27141,7 +27184,7 @@ def _normalize_board_type(value: Any) -> str:
     normalized = str(value or 'ai').strip().lower()
     if normalized == 'hybrid':
         return 'static'
-    if normalized not in {'ai', 'static', 'system'}:
+    if normalized not in {'ai', 'static', 'system', 'location'}:
         return 'ai'
     return normalized
 
@@ -27199,6 +27242,7 @@ def _normalize_board_button_payload(button: Dict[str, Any], index: int) -> Dict[
         'button_type': button.get('button_type') or 'static',
         'plural': button.get('plural') or None,
         'past_tense': button.get('past_tense') or None,
+        'fitzgeraldColor': button.get('fitzgeraldColor') or None,
     }
 
 
@@ -27237,6 +27281,13 @@ def _normalize_board_payload(
         'created_during_migration': bool(board_data.get('created_during_migration', False)) and len(normalized_buttons) == 0,
         'dynamic_rows': board_data.get('dynamic_rows'),
         'is_customized': bool(board_data.get('is_customized', False)),
+        'fitzgeraldColorCoding': bool(board_data.get('fitzgeraldColorCoding', False)),
+        'location_name': board_data.get('location_name') or None,
+        'people_present': board_data.get('people_present') or None,
+        'activity': board_data.get('activity') or None,
+        'language_override': board_data.get('language_override') or None,
+        'location_exclusions': board_data.get('location_exclusions') or None,
+        'max_location_options': board_data.get('max_location_options') or None,
     }
 
 
@@ -27467,6 +27518,7 @@ def ensure_tap_boards_structure(
                     'default_columns': 12,
                     'max_rows': 7,
                     'buttons': _convert_children_to_board_buttons(button_node.get('children')),
+                    'fitzgeraldColorCoding': True,
                 }
                 derived_boards.append(board)
 
@@ -27659,6 +27711,7 @@ def ensure_tap_boards_structure(
                 'default_columns': DEFAULT_COLUMNS,
                 'max_rows': 7,
                 'buttons': [],
+                'fitzgeraldColorCoding': True,
             })
             merged_board_ids.add(home_board_id)
 
@@ -28636,6 +28689,55 @@ def normalize_compose_tap_config(config_data: Optional[Dict]) -> Tuple[Optional[
                 normalized = True
 
     return config_data, normalized
+
+# Fitzgerald Key colors applied to menu navigation buttons by prompt_category for new users
+_FITZGERALD_MENU_COLORS: Dict[str, str] = {
+    # Social / Greetings → pink
+    'greetings': '#F48FB1', 'respond': '#F48FB1',
+    # Actions / Verbs → orange
+    'actions': '#FFCC80', 'help': '#FFCC80',
+    # Descriptors / Adjectives → green
+    'describe': '#A5D6A7', 'rating': '#A5D6A7', 'emotions': '#A5D6A7',
+    'touch': '#A5D6A7', 'sight': '#A5D6A7', 'taste': '#A5D6A7',
+    'color': '#A5D6A7', 'size': '#A5D6A7', 'shape': '#A5D6A7',
+    'age': '#A5D6A7', 'smell': '#A5D6A7', 'character': '#A5D6A7',
+    'temperature': '#A5D6A7', 'sound': '#A5D6A7', 'weather': '#A5D6A7',
+    # Function words → white
+    'questions': '#F5F5F5', 'numbers': '#F5F5F5', 'dates_and_times': '#F5F5F5',
+    # Nouns / People / Places / Things → blue
+    'people': '#90CAF9', 'places': '#90CAF9', 'things': '#90CAF9',
+    'around_the_house': '#90CAF9', 'clothes': '#90CAF9', 'technology': '#90CAF9',
+    'body_parts': '#90CAF9', 'health': '#90CAF9', 'hygiene': '#90CAF9',
+    'school_and_work': '#90CAF9', 'outside': '#90CAF9',
+    'toys_and_games': '#90CAF9', 'sports_and_hobbies': '#90CAF9',
+    'tools_and_hardware': '#90CAF9', 'vehicles_and_transportation': '#90CAF9',
+    'money_and_shopping': '#90CAF9', 'general_things': '#90CAF9',
+    'science': '#90CAF9', 'imaginary': '#90CAF9',
+    'food': '#90CAF9', 'food_breakfast': '#90CAF9', 'food_lunch_dinner': '#90CAF9',
+    'food_desserts': '#90CAF9', 'food_fruits_veggies': '#90CAF9', 'food_snacks': '#90CAF9',
+    'food_restaurant': '#90CAF9', 'food_restaurant_american': '#90CAF9',
+    'food_restaurant_chickfila': '#90CAF9', 'food_restaurant_chinese': '#90CAF9',
+    'food_restaurant_italian': '#90CAF9', 'food_restaurant_japanese': '#90CAF9',
+    'food_restaurant_mcdonalds': '#90CAF9', 'food_restaurant_mexican': '#90CAF9',
+    'food_restaurant_pizza': '#90CAF9', 'food_restaurant_subway': '#90CAF9',
+    'food_restaurant_tacobell': '#90CAF9',
+    'drink': '#90CAF9', 'drink_cold': '#90CAF9', 'drink_hot': '#90CAF9',
+    'animals': '#90CAF9', 'birds': '#90CAF9', 'fish': '#90CAF9',
+    'insects': '#90CAF9', 'reptiles': '#90CAF9', 'dinosaurs': '#90CAF9',
+    'wild_animals': '#90CAF9', 'pets': '#90CAF9',
+    'music': '#90CAF9', 'movies': '#90CAF9', 'books': '#90CAF9', 'tv_shows': '#90CAF9',
+}
+
+def _apply_fitzgerald_menu_colors(buttons: List[Dict]) -> None:
+    """Recursively apply Fitzgerald background colors to menu buttons by prompt_category."""
+    for btn in buttons or []:
+        if not isinstance(btn, dict):
+            continue
+        cat = str(btn.get('prompt_category') or '').strip().lower()
+        color = _FITZGERALD_MENU_COLORS.get(cat)
+        if color:
+            btn['background_color'] = color
+        _apply_fitzgerald_menu_colors(btn.get('children') or [])
 
 def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_pages: bool = False) -> Dict:
     """Create a comprehensive default tap navigation configuration based on production template"""
@@ -29961,6 +30063,25 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
         },
         {
             "text_color": "#000000",
+            "special_function": "location_picker",
+            "custom_audio_file": None,
+            "words_prompt": None,
+            "id": "location_btn",
+            "prompt_exclusions": None,
+            "speech_text": None,
+            "prompt_category": None,
+            "llm_prompt": None,
+            "static_options": None,
+            "label": "Location",
+            "image_url": None,
+            "prompt_examples": None,
+            "hidden": False,
+            "children": [],
+            "prompt_topic": None,
+            "background_color": "#90CAF9"
+        },
+        {
+            "text_color": "#000000",
             "special_function": "spell",
             "custom_audio_file": None,
             "words_prompt": None,
@@ -30005,9 +30126,12 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
     config['created_at'] = datetime.now().isoformat()
     config['updated_at'] = datetime.now().isoformat()
 
+    # Apply Fitzgerald Key colors to menu navigation buttons by communication category
+    _apply_fitzgerald_menu_colors(config.get('buttons') or [])
+
     config, _ = normalize_compose_tap_config(config)
     config, _ = ensure_tap_boards_structure(config, use_hybrid_pages=use_hybrid_pages)
-    
+
     return config
 
 
@@ -30376,6 +30500,10 @@ async def list_tap_boards(
                 pool = CATEGORY_STATIC_POOLS.get(_pool_key(str(board.get('label') or '')), [])
             if not pool:
                 continue
+            # Any board with pool content gets fitzgeraldColorCoding automatically
+            if not board.get('fitzgeraldColorCoding'):
+                board['fitzgeraldColorCoding'] = True
+                pool_backfilled = True
             max_on_page = static_rows * grid_cols
             # Skip if the board has any manually placed custom buttons (no pool_index, but has
             # row/col assigned). This means the admin has customized the board and we must not
@@ -30405,13 +30533,15 @@ async def list_tap_boards(
                 for b in pool_btns
                 if isinstance(b, dict) and b.get('pool_index') is not None
             }
+            _bpk2 = _pool_key(str(board.get('prompt_category') or '')) or _pool_key(str(board.get('label') or ''))
             new_buttons = []
             for idx, word in enumerate(pool):
-                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action)
+                fitz_hex = _get_fitz_hex_for_pool_word(word, _bpk2)
+                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action, fitz_hex=fitz_hex)
                 existing = existing_by_pool_idx.get(idx)
                 if existing:
-                    for preserve in ('image_url', 'custom_audio_file', 'background_color', 'text_color',
-                                     'after_selection', 'target_board_id'):
+                    for preserve in ('image_url', 'custom_audio_file', 'text_color',
+                                     'after_selection', 'target_board_id', 'fitzgeraldColor'):
                         if existing.get(preserve) is not None:
                             btn[preserve] = existing[preserve]
                 new_buttons.append(btn)
@@ -30594,6 +30724,50 @@ async def update_tap_board(
         raise
     except Exception as e:
         logging.error(f"Error updating tap board {board_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/tap-interface/location-boards/{board_id}/activate")
+async def activate_location_board(
+    board_id: str,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """Activate a location board: update current_state from the board's location fields."""
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+    try:
+        config_data = await load_tap_nav_config(account_id, aac_user_id)
+        if not config_data:
+            raise HTTPException(status_code=404, detail="Board config not found")
+        boards = config_data.get("boards") if isinstance(config_data.get("boards"), list) else []
+        board = next((b for b in boards if isinstance(b, dict) and str(b.get("id") or "") == board_id), None)
+        if not board:
+            raise HTTPException(status_code=404, detail="Board not found")
+        location = str(board.get("location_name") or "").strip()
+        people = str(board.get("people_present") or "").strip()
+        activity = str(board.get("activity") or "").strip()
+        if not any([location, people, activity]):
+            return JSONResponse(content={"success": True, "message": "No location fields to update"})
+        current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT) or {}
+        updates = []
+        if location:
+            current_state["location"] = location
+            updates.append(f"Location: \"{location}\"")
+        if people:
+            current_state["people"] = people
+            updates.append(f"People: \"{people}\"")
+        if activity:
+            current_state["activity"] = activity
+            updates.append(f"Activity: \"{activity}\"")
+        from datetime import datetime as _dt_loc, timezone as _tz_loc
+        current_state["saved_at"] = _dt_loc.now(_tz_loc.utc).isoformat()
+        await save_firestore_document(account_id, aac_user_id, "info/current_state", current_state)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return JSONResponse(content={"success": True, "message": f"Location updated: {', '.join(updates)}"})
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Error activating location board {board_id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -35594,6 +35768,623 @@ async def delete_approved_fact_endpoint(
     await save_chat_derived_narrative(account_id, aac_user_id, narrative)
     await cache_manager.invalidate_cache(account_id, aac_user_id)
     return {"success": True, "deleted": deleted}
+
+
+# ─── Bravo Assist ───────────────────────────────────────────────────────────
+
+class BravoAssistProcessRequest(BaseModel):
+    command: str = Field(..., min_length=1, max_length=1000)
+    answers: Optional[Dict[str, str]] = None
+
+class BravoAssistExecuteRequest(BaseModel):
+    operation_type: str
+    params: Dict[str, Any]
+    answers: Optional[Dict[str, str]] = None
+
+
+_BRAVO_ASSIST_APP_KNOWLEDGE = """
+=== BRAVO AAC APPLICATION — COMPLETE KNOWLEDGE BASE FOR BRAVO ASSIST ===
+
+WHAT IS BRAVO:
+Bravo is an AAC (Augmentative and Alternative Communication) application used by people with
+communication disabilities (non-verbal or limited verbal). The AAC user selects pre-written
+buttons to communicate — the app speaks the selected text aloud to communication partners.
+Admins (caregivers, therapists, parents) configure the app on behalf of the AAC user.
+
+─── INTERFACE MODES ───────────────────────────────────────────────────────────────────────
+Two interface modes are supported:
+1. TAP SCREEN (tap_interface): The AAC user touches buttons directly on a grid. Used on
+   tablets and touchscreens. Supports a build bar for composing multi-word sentences.
+2. AUDITORY SCANNING: The app reads button labels aloud one-by-one. The user presses a
+   physical switch (or taps) to select the highlighted button. Used when direct touch is
+   not possible. The scan delay controls how long each button is highlighted before moving.
+
+─── PAGES AND BUTTONS ────────────────────────────────────────────────────────────────────
+The app is organized into PAGES. Each page contains a grid of BUTTONS.
+
+BUTTON TYPES:
+- Static buttons: Tapping speaks a fixed phrase (speechPhrase). No LLM involved.
+  Example: "I'm hungry", "Thank you", "Let's go!"
+- LLM buttons: Tapping calls the AI to generate a list of communication options for the
+  user to choose from. The LLMQuery field contains the AI prompt. The queryType controls
+  the kind of generation (standard, followup, etc.).
+  Example: A "Talk About Sports" button whose LLMQuery generates 10 sports conversation starters.
+- Navigation buttons: Tapping navigates to another page (targetPage field).
+  Example: A "Food" button that takes the user to a food-specific page.
+- Combination: A button can navigate AND have an LLMQuery (navigates first, then generates).
+
+POOL PAGES:
+A "pool page" is a shared page of LLM-generated options. When the LLM generates new options
+for any LLM button, those options also fill the pool page, letting the user browse all recent
+AI suggestions in one place. Pool pages are marked with isPoolPage: true.
+
+PAGE TYPES:
+- static: All buttons have fixed text (speechPhrase). No AI generation.
+- dynamic: Buttons trigger LLM generation when tapped.
+- hybrid: A mix of static rows (fixed phrases) and dynamic rows (AI-generated options).
+
+─── USER NARRATIVE ────────────────────────────────────────────────────────────────────────
+The User Narrative (stored in info/user_narrative, field "narrative") is free-form text
+written by the admin describing the AAC user. It is included in EVERY LLM call and directly
+personalizes AI-generated button options. Good narratives include:
+- The user's name, age, and communication background
+- Interests, hobbies, favorite topics, foods, activities
+- Family members (names, relationships)
+- School or work context
+- Medical considerations that affect communication
+- Personality and communication style
+
+The narrative is a plain paragraph — not a structured list. When the admin asks to "add
+something to the user profile" or "update the user narrative", they mean appending to or
+editing this free-form text. The existing narrative text must be read first so the addition
+fits naturally with what's already there.
+
+─── CURRENT STATE ─────────────────────────────────────────────────────────────────────────
+Current State (stored in info/current_state) is updated frequently by the admin when the
+user's context changes. It has three key fields:
+- location: Where the user currently is (e.g., "Home", "School", "Doctor's Office", "Park")
+- people: Who is present with the user (e.g., "Mom and Dad", "Teacher Ms. Johnson")
+- activity: What the user is doing (e.g., "Having lunch", "Watching football", "Free play")
+
+Current State is included in every LLM call as "delta context" (not cached), so changing it
+immediately affects what AI-generated options the app produces.
+
+─── DIARY ENTRIES ─────────────────────────────────────────────────────────────────────────
+Diary entries are dated notes about the user's experiences (stored per-date). They are
+included in LLM calls to give the AI context about recent events, helping it generate
+relevant, timely communication options. Example: "Visited grandma today. Had pizza."
+
+─── KEY SETTINGS ──────────────────────────────────────────────────────────────────────────
+- wakeWordInterjection + wakeWordName: The two-part phrase to activate voice Q&A (e.g.,
+  "Hey" + "Bravo" → say "Hey Bravo" to activate). The partner speaks a question; the app
+  generates answer options for the AAC user. Changing these changes what phrase the partner says.
+- vocabularyLevel: emergent | functional | developing | proficient. Controls vocabulary
+  complexity of AI-generated options. emergent = very simple 1-3 word phrases; proficient =
+  complex, age-appropriate language.
+- LLMOptions: Number of options the AI generates per LLM button tap (default 10, range 1-50).
+  More options = more choices but more screen space needed.
+- gridColumns: Number of columns in the scan grid (2-18). More columns = more buttons visible
+  but smaller buttons.
+- interfaceMode: "tap" or "auditory". Changing this affects which interface the user sees.
+- scanDelay: Milliseconds between scan highlights in auditory scanning mode (500-10000ms).
+  Shorter = faster scanning for experienced users.
+- enableMoodSelection: When true, a mood picker screen appears at session start to let the
+  user indicate their mood, which then influences AI option tone.
+- bravoAssistEnabled: Enables this Bravo Assist voice command feature (default off).
+
+─── HOW AI PERSONALIZATION WORKS ──────────────────────────────────────────────────────────
+Every LLM button tap sends two layers of context to the AI:
+1. BASE CACHE (cached, shared across calls): System instructions + user narrative +
+   friends/family data + settings. Cached for 1+ hours — this is why narrative changes
+   require a cache invalidation to take effect immediately.
+2. DELTA CONTEXT (non-cached, sent fresh each call): Current location, people present,
+   activity, current mood, and recent diary entries.
+
+The AI generates options that are contextually appropriate for WHERE the user is, WHO is
+present, WHAT they're doing, and WHO they are (from the narrative).
+
+─── ADMIN PAGES AND BUTTONS EDITING ───────────────────────────────────────────────────────
+Admins can create pages, add buttons, rename buttons, hide buttons, change button types,
+and set LLM queries. When creating a new page for a topic (e.g., "Daily Routine"), the
+appropriate button type depends on the topic:
+- Topics with predictable, fixed phrases → static buttons
+- Topics where variety and context matter → LLM buttons with a relevant queryType
+- Navigation hubs → navigation buttons pointing to sub-pages
+
+─── SUPPORTED BRAVO ASSIST OPERATIONS ─────────────────────────────────────────────────────
+1. update_current_state: Change location, people present, or activity.
+   Use when admin says things like: "change location to home", "we're at the park now",
+   "update people to just Mom", "set activity to watching TV".
+
+2. update_narrative: Add or modify text in the user's profile narrative.
+   Use when admin says things like: "add to the user profile", "update the user narrative",
+   "Bobby likes chocolate", "add that she loves swimming".
+   The fact text should be written as a natural sentence that fits in a narrative paragraph.
+
+3. add_diary_entry: Add a dated diary note.
+   Use when admin says things like: "add diary entry", "log that we went to the zoo today",
+   "record that Bobby had a great day at school".
+
+4. create_page: Create a new communication page with AI-generated buttons.
+   Use when admin says things like: "create a page for daily routine", "add a new page about
+   sports", "make a page for restaurant communication".
+
+5. add_button: Add a single static button to an existing page.
+   Use when admin says things like: "add a button that says I want water to the food page",
+   "add 'I love you Mom' to the home page".
+
+6. update_button: Rename or hide an existing button.
+   Use when admin says things like: "rename the button 'I'm hungry' to 'I want food'",
+   "hide the button 'Let's go' on the home page".
+=== END OF KNOWLEDGE BASE ===
+"""
+
+
+@app.post("/api/bravo-assist/process")
+async def bravo_assist_process(
+    request_data: BravoAssistProcessRequest,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)],
+):
+    """Parse a voice command into a structured operation and return any clarifying questions."""
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    settings = await load_settings_from_file(account_id, aac_user_id)
+    if not settings.get("bravoAssistEnabled", False):
+        raise HTTPException(status_code=403, detail="Bravo Assist is not enabled.")
+
+    command = request_data.command.strip()
+    answers = request_data.answers or {}
+
+    # Load rich context in parallel
+    current_state_task = load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT)
+    user_narrative_task = load_firestore_document(account_id, aac_user_id, "info/user_narrative", {})
+    pages_task = load_pages_from_file(account_id, aac_user_id)
+    current_state, user_narrative_doc, pages_data = await asyncio.gather(
+        current_state_task, user_narrative_task, pages_task
+    )
+
+    current_state = current_state or {}
+    user_narrative_text = (user_narrative_doc or {}).get("narrative", "").strip()
+
+    # Build a compact pages summary (name + button count + type)
+    pages_summary_lines = []
+    for p in (pages_data or [])[:40]:
+        name = p.get("name", "")
+        ptype = p.get("type", "static")
+        btn_count = len(p.get("buttons", []))
+        if name:
+            pages_summary_lines.append(f'  - "{name}" ({ptype}, {btn_count} buttons)')
+    pages_summary = "\n".join(pages_summary_lines) if pages_summary_lines else "  (no pages yet)"
+
+    answers_text = ""
+    if answers:
+        answers_text = "\n\nAnswers to clarifying questions already provided:\n" + "\n".join(
+            f"Q: {q}\nA: {a}" for q, a in answers.items()
+        )
+
+    prompt = f"""{_BRAVO_ASSIST_APP_KNOWLEDGE}
+
+=== CURRENT USER CONFIGURATION ===
+Location: {current_state.get("location") or "not set"}
+People present: {current_state.get("people") or "not set"}
+Activity: {current_state.get("activity") or "not set"}
+Vocabulary level: {settings.get("vocabularyLevel", "functional")}
+Interface mode: {"Tap Screen" if settings.get("useTapInterface") else "Auditory Scanning"}
+LLM options per tap: {settings.get("LLMOptions", 10)}
+Wake word: {settings.get("wakeWordInterjection", "Hey")} {settings.get("wakeWordName", "Bravo")}
+
+Current user narrative:
+{user_narrative_text or "(no narrative entered yet)"}
+
+Existing pages:
+{pages_summary}
+
+=== ADMIN VOICE COMMAND ===
+"{command}"{answers_text}
+
+=== YOUR TASK ===
+CRITICAL RULE: The NEW VALUE must come ONLY from the admin's voice command above. NEVER use
+any value from the "Current user narrative", "Location", "People present", or any other existing
+configuration shown above as the new value to set. The existing configuration is shown for
+context only — to understand what already exists, NOT to supply new values.
+
+STEP 1 — Identify the operation_type from the command.
+STEP 2 — Extract params for ONLY that operation. The new value MUST be explicitly stated in
+the command. If it is NOT explicitly stated, leave the param empty and go to STEP 3.
+- update_current_state: {{"field": "location"|"people"|"activity", "value": "..."}}
+- update_narrative: {{"fact": "..."}}
+- add_diary_entry: {{"date": "YYYY-MM-DD", "entry": "..."}}
+- create_page: {{"page_name": "...", "description": "...", "button_count": 10}}
+- add_button: {{"page_name": "...", "button_text": "..."}}
+- update_button: {{"page_name": "...", "button_text": "...", "field": "text"|"hidden", "value": "..."}}
+
+STEP 3 — If the value/content is missing from the command, ask for it using EXACTLY these questions:
+- update_narrative (no new content stated): "What would you like to add to the User Narrative?"
+- update_current_state location (no new value): "What is the current location?"
+- update_current_state people (no new value): "Who is currently present?"
+- update_current_state activity (no new value): "What activity is taking place?"
+- add_diary_entry (no entry text): "What would you like to record in the diary?"
+- create_page (no page name): "What should the new page be called?"
+- add_button (no button text): "What should the button say?"
+- update_button (no new value): "What should the button be changed to?"
+If the value IS explicitly in the command, do NOT ask. Max 1 question at a time.
+
+Respond ONLY with valid JSON:
+{{
+  "operation_type": "<operation>",
+  "params": {{}},
+  "clarifying_questions": [],
+  "summary": "<1-sentence plain-language description of what will be done>"
+}}"""
+
+    raw = await _generate_gemini_content_with_fallback(
+        prompt_text=prompt,
+        generation_config={"temperature": 0.1, "max_output_tokens": 1024},
+        account_id=account_id,
+        aac_user_id=aac_user_id,
+    )
+
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.split("\n")
+        cleaned = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+
+    try:
+        result = json.loads(cleaned)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=500, detail="Failed to parse LLM response as JSON.")
+
+    return {
+        "operation_type": result.get("operation_type", "unknown"),
+        "params": result.get("params", {}),
+        "clarifying_questions": result.get("clarifying_questions", []),
+        "summary": result.get("summary", ""),
+    }
+
+
+@app.post("/api/bravo-assist/execute")
+async def bravo_assist_execute(
+    request_data: BravoAssistExecuteRequest,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)],
+):
+    """Execute a confirmed Bravo Assist operation."""
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    settings = await load_settings_from_file(account_id, aac_user_id)
+    if not settings.get("bravoAssistEnabled", False):
+        raise HTTPException(status_code=403, detail="Bravo Assist is not enabled.")
+
+    op = request_data.operation_type
+    params = request_data.params
+
+    if op == "update_current_state":
+        location = params.get("location", "").strip()
+        people = params.get("people", "").strip()
+        activity = params.get("activity", "").strip()
+        if not any([location, people, activity]):
+            raise HTTPException(status_code=400, detail="At least one of location, people, or activity is required.")
+        current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT) or {}
+        updates = []
+        if location:
+            current_state["location"] = location
+            updates.append(f"Location: \"{location}\"")
+        if people:
+            current_state["people"] = people
+            updates.append(f"People present: \"{people}\"")
+        if activity:
+            current_state["activity"] = activity
+            updates.append(f"Activity: \"{activity}\"")
+        from datetime import datetime, timezone
+        current_state["saved_at"] = datetime.now(timezone.utc).isoformat()
+        await save_firestore_document(account_id, aac_user_id, "info/current_state", current_state)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Current state updated. {', '.join(updates)}. Done."}
+
+    elif op == "update_narrative":
+        fact_text = params.get("fact", "").strip()
+        if not fact_text:
+            raise HTTPException(status_code=400, detail="fact is required.")
+        # Append to the main user narrative text (info/user_narrative — visible in user_info_admin.html)
+        user_narrative_doc = await load_firestore_document(account_id, aac_user_id, "info/user_narrative", {}) or {}
+        existing_narrative = (user_narrative_doc.get("narrative") or "").strip()
+        updated_narrative = (existing_narrative + "\n" + fact_text).strip() if existing_narrative else fact_text
+        user_narrative_doc["narrative"] = updated_narrative
+        await save_firestore_document(account_id, aac_user_id, "info/user_narrative", user_narrative_doc)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"User narrative updated with: \"{fact_text}\". Done."}
+
+    elif op == "add_diary_entry":
+        from datetime import date as _date, datetime, timezone
+        entry_text = params.get("entry", "").strip()
+        entry_date_str = params.get("date", "").strip()
+        if not entry_text:
+            raise HTTPException(status_code=400, detail="entry is required.")
+        if not entry_date_str:
+            entry_date_str = _date.today().isoformat()
+        try:
+            _date.fromisoformat(entry_date_str)
+        except ValueError:
+            entry_date_str = _date.today().isoformat()
+        import uuid
+        entries = await load_diary_entries(account_id, aac_user_id)
+        new_entry = {"id": str(uuid.uuid4()), "date": entry_date_str, "entry": entry_text}
+        entries.append(new_entry)
+        await save_diary_entries(account_id, aac_user_id, entries)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Diary entry added for {entry_date_str}. Done."}
+
+    elif op == "create_page":
+        page_name = params.get("page_name", "").strip()
+        description = params.get("description", page_name).strip()
+        button_count = int(params.get("button_count", 10))
+        if not page_name:
+            raise HTTPException(status_code=400, detail="page_name is required.")
+
+        current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT) or {}
+        narrative_doc = await load_chat_derived_narrative(account_id, aac_user_id)
+        facts_summary = "; ".join(f.get("fact", "") for f in (narrative_doc.get("extracted_facts") or [])[:10])
+        llm_settings = await load_settings_from_file(account_id, aac_user_id)
+        vocab_level = llm_settings.get("vocabularyLevel", "functional")
+        llm_options = int(llm_settings.get("LLMOptions", 10))
+        button_count = min(button_count, llm_options)
+
+        button_prompt = f"""Generate exactly {button_count} button labels for an AAC communication page called "{page_name}".
+Page description: {description}
+User context: location={current_state.get("location", "unknown")}, activity={current_state.get("activity", "unknown")}
+User interests/facts: {facts_summary or "not available"}
+Vocabulary level: {vocab_level}
+
+Rules:
+- Each label is short (1-5 words), clear, and natural to say aloud
+- Variety: statements, questions, comments, requests
+- No duplicates
+- First person perspective
+
+Respond with ONLY a JSON array of strings, e.g.: ["I want to go home", "Can we eat now", "That was fun"]"""
+
+        raw_buttons = await _generate_gemini_content_with_fallback(
+            prompt_text=button_prompt,
+            generation_config={"temperature": 0.7, "max_output_tokens": 512},
+            account_id=account_id,
+            aac_user_id=aac_user_id,
+        )
+        cleaned_buttons = raw_buttons.strip()
+        if cleaned_buttons.startswith("```"):
+            lines = cleaned_buttons.split("\n")
+            cleaned_buttons = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+
+        try:
+            button_labels = json.loads(cleaned_buttons)
+            if not isinstance(button_labels, list):
+                button_labels = []
+        except json.JSONDecodeError:
+            button_labels = []
+
+        pages_data = await load_pages_from_file(account_id, aac_user_id) or []
+        existing_names = {p.get("name", "").lower() for p in pages_data}
+        if page_name.lower() in existing_names:
+            return {"success": False, "message": f"A page named \"{page_name}\" already exists."}
+
+        new_buttons = []
+        for idx, label in enumerate(button_labels[:button_count]):
+            new_buttons.append({
+                "row": idx // 5,
+                "col": idx % 5,
+                "text": label,
+                "LLMQuery": "",
+                "targetPage": "",
+                "queryType": "standard",
+                "speechPhrase": label,
+                "customAudioFile": None,
+                "hidden": False,
+                "isLLMGenerated": False,
+            })
+
+        new_page = {
+            "name": page_name,
+            "type": "static",
+            "buttons": new_buttons,
+            "isPoolPage": False,
+        }
+        pages_data.append(new_page)
+        await save_pages_to_file(account_id, aac_user_id, pages_data)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Page \"{page_name}\" created with {len(new_buttons)} buttons. Done."}
+
+    elif op == "add_button":
+        page_name = params.get("page_name", "").strip()
+        button_text = params.get("button_text", "").strip()
+        if not page_name or not button_text:
+            raise HTTPException(status_code=400, detail="page_name and button_text are required.")
+        pages_data = await load_pages_from_file(account_id, aac_user_id) or []
+        page = next((p for p in pages_data if p.get("name", "").lower() == page_name.lower()), None)
+        if not page:
+            return {"success": False, "message": f"Page \"{page_name}\" not found."}
+        buttons = page.get("buttons", [])
+        max_col = max((b.get("col", 0) for b in buttons), default=-1)
+        max_row = max((b.get("row", 0) for b in buttons), default=0)
+        col = (max_col + 1) % 5
+        row = max_row if (max_col + 1) % 5 != 0 else max_row + 1
+        buttons.append({
+            "row": row, "col": col, "text": button_text,
+            "LLMQuery": "", "targetPage": "", "queryType": "standard",
+            "speechPhrase": button_text, "customAudioFile": None, "hidden": False, "isLLMGenerated": False,
+        })
+        page["buttons"] = buttons
+        await save_pages_to_file(account_id, aac_user_id, pages_data)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Button \"{button_text}\" added to page \"{page_name}\". Done."}
+
+    elif op == "update_button":
+        page_name = params.get("page_name", "").strip()
+        button_text = params.get("button_text", "").strip()
+        field = params.get("field", "").strip()
+        value = params.get("value", "")
+        if not page_name or not button_text or not field:
+            raise HTTPException(status_code=400, detail="page_name, button_text, and field are required.")
+        pages_data = await load_pages_from_file(account_id, aac_user_id) or []
+        page = next((p for p in pages_data if p.get("name", "").lower() == page_name.lower()), None)
+        if not page:
+            return {"success": False, "message": f"Page \"{page_name}\" not found."}
+        btn = next((b for b in page.get("buttons", []) if b.get("text", "").lower() == button_text.lower()), None)
+        if not btn:
+            return {"success": False, "message": f"Button \"{button_text}\" not found on page \"{page_name}\"."}
+        if field == "text":
+            btn["text"] = str(value)
+            btn["speechPhrase"] = str(value)
+        elif field == "hidden":
+            btn["hidden"] = str(value).lower() in ("true", "1", "yes")
+        else:
+            return {"success": False, "message": f"Unknown button field: {field}"}
+        await save_pages_to_file(account_id, aac_user_id, pages_data)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Button \"{button_text}\" updated on page \"{page_name}\". Done."}
+
+    else:
+        raise HTTPException(status_code=400, detail=f"Unknown operation: {op}")
+
+
+class FitzgeraldAnalyzeRequest(BaseModel):
+    buttons: List[Dict]  # [{id, text}] — only static (non-LLM) buttons need classification
+
+class FitzgeraldMenuRequest(BaseModel):
+    items: List[Dict]  # [{id, label}] — menu/board navigation items
+
+FITZGERALD_VALID_COLORS = {"yellow", "orange", "green", "blue", "pink", "white", "none"}
+
+@app.post("/api/fitzgerald/analyze-buttons")
+async def fitzgerald_analyze_buttons(
+    request_data: FitzgeraldAnalyzeRequest,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    static_buttons = [b for b in request_data.buttons if b.get("text") and not b.get("LLMQuery")]
+    if not static_buttons:
+        return {"results": []}
+
+    numbered = "\n".join(
+        f'{i+1}. id="{b.get("id","")}" text="{b["text"]}"'
+        for i, b in enumerate(static_buttons)
+    )
+
+    prompt = f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
+
+Classify each word/phrase into EXACTLY ONE of these color categories:
+- yellow   → pronouns (I, me, you, he, she, it, they, we, my, your, his, her, our, their, mine, etc.)
+- orange   → verbs and action words (go, eat, want, like, do, is, am, are, have, feel, play, make, etc.)
+- green    → describing words: adjectives and adverbs (big, happy, fast, really, more, very, etc.)
+- blue     → nouns: specific people, places, objects, things (mom, school, ball, food, dog, home, etc.)
+- pink     → social words, greetings, expressions, yes/no, please, thank you, feelings-as-exclamations
+- white    → prepositions, articles, conjunctions, fillers (the, a, an, in, on, at, and, but, of, with, etc.)
+- none     → cannot be classified or is a proper navigation label
+
+CRITICAL RULE for multi-word phrases: Classify by the SEMANTICALLY DOMINANT word, not the first word.
+- Skip leading pronouns (I, we, you, he, she, they): "I feel" → orange (feel), "I am happy" → green (happy), "we can go" → orange (go)
+- Skip leading prepositions (to, for, with, at, in): "to go" → orange (go), "to the store" → blue (store)
+- Skip leading articles and fillers: "the ball" → blue (ball)
+- Apply this recursively: "I want to eat" → orange (eat is the core action)
+- Exception: The single letter "I" alone is always yellow (it is a pure pronoun, not a phrase).
+
+Buttons to classify:
+{numbered}
+
+Respond with ONLY a valid JSON array, one entry per button in the SAME ORDER, no extra text:
+[{{"id": "<id>", "fitzgeraldColor": "<color>"}}]"""
+
+    try:
+        logging.info(f"Fitzgerald analyze: {len(static_buttons)} buttons for {account_id}/{aac_user_id}")
+        raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
+        raw = raw.strip()
+        logging.info(f"Fitzgerald LLM raw response length: {len(raw)}, first 300: {raw[:300]}")
+        # Strip markdown fences if present
+        if raw.startswith("```"):
+            lines = raw.split("\n")
+            raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+            raw = raw.strip()
+        # Use raw_decode to parse the first JSON value and ignore trailing prose
+        start = raw.find('[')
+        if start == -1:
+            raise ValueError("No JSON array found in LLM response")
+        decoder = json.JSONDecoder()
+        results, _ = decoder.raw_decode(raw, start)
+        if not isinstance(results, list):
+            raise ValueError("LLM did not return a JSON array")
+        for r in results:
+            if r.get("fitzgeraldColor") not in FITZGERALD_VALID_COLORS:
+                r["fitzgeraldColor"] = "none"
+        logging.info(f"Fitzgerald analyze: returning {len(results)} results")
+        return {"results": results}
+    except HTTPException:
+        raise  # let FastAPI handle auth/LLM errors with their original status codes
+    except Exception as e:
+        logging.error(f"Fitzgerald analyze error: {type(e).__name__}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Color analysis failed: {type(e).__name__}: {str(e)}")
+
+
+@app.post("/api/fitzgerald/analyze-menu-items")
+async def fitzgerald_analyze_menu_items(
+    request_data: FitzgeraldMenuRequest,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    items = [i for i in request_data.items if i.get("label")]
+    if not items:
+        return {"results": []}
+
+    numbered = "\n".join(
+        f'{i+1}. id="{item.get("id","")}" label="{item["label"]}"'
+        for i, item in enumerate(items)
+    )
+
+    prompt = f"""You are classifying AAC communication board categories using the Modified Fitzgerald Key.
+
+For each board, classify it by the PRIMARY TYPE OF COMMUNICATION it facilitates — not by the grammar of the label word itself.
+
+Color categories:
+- yellow   → pronoun boards (Me, I, Pronouns, Self, etc.)
+- orange   → action/verb boards (Actions, Verbs, Do, Activities, Go, Want, Need, etc.)
+- green    → descriptor/feeling/attribute boards (Feelings, Emotions, Adjectives, Descriptions, Big/Small, Colors, etc.)
+- blue     → person/place/object/noun boards (People, Places, Food, Things, Animals, Body Parts, School, Home, etc.)
+- pink     → social/greeting/interaction boards (Greetings, Social, Yes/No, Politeness, Hello, Conversation, etc.)
+- white    → function word boards (Prepositions, Question Words, Numbers, Letters, Time, etc.)
+- none     → general/mixed/home/navigation boards that span multiple categories (Home, More, All, Menu, etc.)
+
+Boards to classify:
+{numbered}
+
+Respond with ONLY a valid JSON array, one entry per board in the SAME ORDER, no extra text:
+[{{"id": "<id>", "fitzgeraldColor": "<color>"}}]"""
+
+    try:
+        logging.info(f"Fitzgerald menu analyze: {len(items)} items for {account_id}/{aac_user_id}")
+        raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
+        raw = raw.strip()
+        if raw.startswith("```"):
+            lines = raw.split("\n")
+            raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+            raw = raw.strip()
+        start = raw.find('[')
+        if start == -1:
+            raise ValueError("No JSON array found in LLM response")
+        decoder = json.JSONDecoder()
+        results, _ = decoder.raw_decode(raw, start)
+        if not isinstance(results, list):
+            raise ValueError("LLM did not return a JSON array")
+        for r in results:
+            if r.get("fitzgeraldColor") not in FITZGERALD_VALID_COLORS:
+                r["fitzgeraldColor"] = "none"
+        return {"results": results}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Fitzgerald menu analyze error: {type(e).__name__}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Menu color analysis failed: {type(e).__name__}: {str(e)}")
 
 
 if __name__ == "__main__":

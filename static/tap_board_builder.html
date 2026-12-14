@@ -283,8 +283,33 @@
                         <i class="fas fa-home mr-1"></i>Set as Home Board
                     </button>
                 </div>
+                <div class="flex items-center gap-4 pt-2 border-t border-gray-100">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" id="fitzgeraldColorCoding" class="rounded">
+                        <span class="text-sm font-medium text-gray-700">Fitzgerald Color Coding</span>
+                        <span class="text-xs text-gray-500">(Modified Fitzgerald Key — colors static buttons by part of speech)</span>
+                    </label>
+                    <div id="fitzgeraldAnalyzeRow" class="hidden flex items-center gap-2">
+                        <button type="button" id="analyzeFitzgeraldBtn" class="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-md hover:bg-indigo-700">
+                            <i class="fas fa-palette mr-1"></i>Rerun Analyze Process
+                        </button>
+                        <span id="fitzgeraldAnalyzeStatus" class="text-xs text-gray-500"></span>
+                    </div>
+                </div>
             </div>
         </form>
+
+        <!-- Fitzgerald Analyze Progress Overlay -->
+        <div id="fitzgeraldProgressOverlay" class="fixed inset-0 bg-gray-900 bg-opacity-60 flex items-center justify-center hidden" style="z-index: 9000;">
+            <div class="bg-white rounded-xl shadow-2xl p-8 w-full max-w-sm mx-4 text-center">
+                <div class="flex justify-center mb-4">
+                    <div class="animate-spin rounded-full h-12 w-12 border-4 border-indigo-200 border-t-indigo-600"></div>
+                </div>
+                <h3 class="text-lg font-semibold text-gray-900 mb-2">Analyzing Button Colors</h3>
+                <p class="text-sm text-gray-500">Reviewing each button and assigning Modified Fitzgerald Key colors by part of speech…</p>
+                <p id="fitzgeraldProgressDetail" class="text-xs text-indigo-600 mt-3 font-medium"></p>
+            </div>
+        </div>
 
         <div id="setAsHomeBoardModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center hidden" style="z-index: 6000;">
             <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-md mx-4">
@@ -523,9 +548,24 @@
                         </label>
                     </div>
                     <div class="mb-4">
-                        <div><label for="buttonBgColor" class="block text-sm font-medium text-gray-700 mb-2">Background Color</label><select id="buttonBgColor" class="w-full px-3 py-2 border border-gray-300 rounded-md"><option value="#FFFFFF">Default</option><option value="#F9FAFB">Light Gray</option><option value="#FEF3C7">Light Yellow</option><option value="#D1FAE5">Light Green</option><option value="#DBEAFE">Light Blue</option><option value="#EDE9FE">Light Purple</option><option value="#FCE7F3">Light Pink</option><option value="#FEE2E2">Light Red</option><option value="#FFF7ED">Light Orange</option><option value="#059669">Green</option><option value="#2563EB">Blue</option><option value="#7C3AED">Purple</option><option value="#DB2777">Pink</option><option value="#DC2626">Red</option><option value="#D97706">Orange/Amber</option><option value="#1F2937">Dark Gray</option><option value="#000000">Black</option></select></div>
+                        <div><label for="buttonBgColor" class="block text-sm font-medium text-gray-700 mb-2">Background Color</label><select id="buttonBgColor" class="w-full px-3 py-2 border border-gray-300 rounded-md"><option value="#FFFFFF">Default</option><option value="#F9FAFB">Light Gray</option><option value="#FEF3C7">Light Yellow</option><option value="#D1FAE5">Light Green</option><option value="#DBEAFE">Light Blue</option><option value="#EDE9FE">Light Purple</option><option value="#FCE7F3">Light Pink</option><option value="#FEE2E2">Light Red</option><option value="#FFF7ED">Light Orange</option><option value="#059669">Green</option><option value="#2563EB">Blue</option><option value="#7C3AED">Purple</option><option value="#DB2777">Pink</option><option value="#DC2626">Red</option><option value="#D97706">Orange/Amber</option><option value="#1F2937">Dark Gray</option><option value="#000000">Black</option><optgroup label="── Fitzgerald Key ──"><option value="#FFF176">Fitzgerald Yellow (Pronouns)</option><option value="#FFCC80">Fitzgerald Orange (Verbs)</option><option value="#90CAF9">Fitzgerald Blue (Nouns)</option><option value="#A5D6A7">Fitzgerald Green (Descriptors)</option><option value="#F48FB1">Fitzgerald Pink (Social)</option><option value="#F5F5F5">Fitzgerald White (Prepositions)</option></optgroup></select></div>
                     </div>
                     <div class="mb-4"><label class="flex items-center"><input type="checkbox" id="buttonHidden" class="mr-2"><span class="text-sm font-medium text-gray-700">Hide this button</span></label></div>
+                    <div class="mb-4 hidden" id="fitzgeraldColorSection">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Fitzgerald Color
+                            <button type="button" id="autoFitzBtn" class="ml-2 px-2 py-0.5 text-xs bg-indigo-100 text-indigo-700 rounded hover:bg-indigo-200">Auto-detect</button>
+                        </label>
+                        <div class="flex gap-2 flex-wrap">
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="yellow" class="sr-only"><span class="fitz-swatch" style="background:#FFF176;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Yellow — Pronouns"></span><span class="text-xs text-gray-600">Pronoun</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="orange" class="sr-only"><span class="fitz-swatch" style="background:#FFCC80;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Orange — Verbs"></span><span class="text-xs text-gray-600">Verb</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="blue" class="sr-only"><span class="fitz-swatch" style="background:#90CAF9;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Blue — Nouns"></span><span class="text-xs text-gray-600">Noun</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="green" class="sr-only"><span class="fitz-swatch" style="background:#A5D6A7;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Green — Descriptors"></span><span class="text-xs text-gray-600">Descriptor</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="pink" class="sr-only"><span class="fitz-swatch" style="background:#F48FB1;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Pink — Social/Greetings"></span><span class="text-xs text-gray-600">Social</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="white" class="sr-only"><span class="fitz-swatch" style="background:#F5F5F5;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="White — Prepositions/Articles"></span><span class="text-xs text-gray-600">Preposition</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="none" class="sr-only" checked><span class="fitz-swatch" style="background:#e5e7eb;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="No color"></span><span class="text-xs text-gray-600">None</span></label>
+                        </div>
+                    </div>
                 </div>
                 <div>
                     <h4 class="text-sm font-medium text-gray-700 mb-2">Button Preview</h4>
@@ -772,6 +812,67 @@
 
     <div id="notification" class="notification"></div>
 
+    <!-- Location Page Creation Modal -->
+    <div id="locationPageModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center hidden" style="z-index: 6400;">
+        <div class="bg-white rounded-lg shadow-xl p-6 w-full mx-4 flex flex-col" style="max-width:560px; max-height:90vh; overflow-y:auto;">
+            <div class="flex items-center justify-between mb-5">
+                <h3 class="text-lg font-bold text-gray-900"><i class="fas fa-map-marker-alt text-blue-600 mr-2"></i>Create Location Page</h3>
+                <button id="locPageCloseBtn" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
+            </div>
+            <!-- Step 1: Location fields -->
+            <div id="locStep1">
+                <p class="text-sm text-gray-500 mb-4">Define the location context for this page. Options will be generated based on the place, people, and activity.</p>
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Board Name <span class="text-red-500">*</span></label>
+                        <input type="text" id="locBoardName" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400 text-sm" placeholder="e.g. Home / puzzle with Mom">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Location <span class="text-red-500">*</span></label>
+                        <input type="text" id="locLocation" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400 text-sm" placeholder="e.g. Home, School, Park">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">People Present <span class="text-gray-400 font-normal">(optional)</span></label>
+                        <input type="text" id="locPeople" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g. Mom, Teacher, Friends">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Activity <span class="text-gray-400 font-normal">(optional)</span></label>
+                        <input type="text" id="locActivity" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g. working on a puzzle, eating lunch">
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Language Override <span class="text-gray-400 font-normal">(optional)</span></label>
+                            <input type="text" id="locLangOverride" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g. Spanish">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Max Options <span class="text-gray-400 font-normal text-xs">(5–50)</span></label>
+                            <input type="number" id="locMaxOptions" min="5" max="50" value="30" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Exclusions <span class="text-gray-400 font-normal">(optional)</span></label>
+                        <input type="text" id="locExclusions" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g. yes, no, more">
+                    </div>
+                </div>
+                <div class="flex justify-end mt-5">
+                    <button id="locGenerateBtn" class="px-5 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 font-semibold text-sm flex items-center gap-1.5"><i class="fas fa-wand-magic-sparkles"></i> Generate Options</button>
+                </div>
+            </div>
+            <!-- Step 2: Review options -->
+            <div id="locStep2" class="hidden">
+                <div class="flex items-center justify-between mb-3">
+                    <p class="text-sm text-gray-600"><span id="locOptionsCount" class="font-semibold text-gray-900">0</span> options generated — edit, delete, or add items</p>
+                    <button id="locAddOptionBtn" class="px-3 py-1.5 bg-green-600 text-white text-xs rounded-md hover:bg-green-700 flex items-center gap-1"><i class="fas fa-plus"></i> Add Item</button>
+                </div>
+                <div id="locOptionsList" class="max-h-64 overflow-y-auto space-y-1.5 border border-gray-200 rounded-md p-2 bg-gray-50"></div>
+                <div class="flex justify-between gap-2 mt-5">
+                    <button id="locStep2BackBtn" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 text-sm flex items-center gap-1.5"><i class="fas fa-arrow-left text-xs"></i> Back</button>
+                    <button id="locSaveBtn" class="px-5 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 font-semibold text-sm flex items-center gap-1.5"><i class="fas fa-check"></i> Create Location Page</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Create Board Wizard Modal -->
     <div id="createBoardWizardModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center hidden" style="z-index: 6300;">
         <div class="bg-white rounded-lg shadow-xl p-6 w-full mx-4 flex flex-col" style="max-width:560px; max-height:90vh; overflow-y:auto;">
@@ -802,6 +903,22 @@
             <!-- Step 1: Board Name + AI/Manual choice -->
             <div id="cbwStep1" class="cbw-step">
                 <p class="text-sm text-gray-500 mb-4">Give your new board a name.</p>
+                <!-- Page Type -->
+                <div class="mb-4">
+                  <p class="text-sm font-semibold text-gray-700 mb-2">Page Type</p>
+                  <div class="flex gap-3">
+                    <label id="cbwTypeStdLabel" class="flex-1 border-2 border-indigo-300 bg-indigo-50 rounded-lg p-3 cursor-pointer text-center transition-all">
+                      <input type="radio" name="cbwPageType" id="cbwTypeStd" value="standard" class="sr-only" checked>
+                      <div class="font-semibold text-sm text-indigo-700">Standard</div>
+                      <div class="text-xs text-gray-500 mt-1">Regular topic page</div>
+                    </label>
+                    <label id="cbwTypeLocLabel" class="flex-1 border-2 border-gray-200 rounded-lg p-3 cursor-pointer text-center transition-all">
+                      <input type="radio" name="cbwPageType" id="cbwTypeLoc" value="location" class="sr-only">
+                      <div class="font-semibold text-sm text-gray-700">Location</div>
+                      <div class="text-xs text-gray-500 mt-1">Context-aware location page</div>
+                    </label>
+                  </div>
+                </div>
                 <label class="block text-sm font-medium text-gray-700 mb-1" for="cbwBoardName">Board Name <span class="text-red-500">*</span></label>
                 <input type="text" id="cbwBoardName" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="e.g. Morning Routine, Feelings, School">
                 <p class="text-xs text-gray-400 mt-1 mb-1">Tip: choose a short, descriptive name the user will recognize in the menu.</p>
@@ -1206,6 +1323,22 @@
             });
             // Enter on board name advances step
             document.getElementById('cbwBoardName').addEventListener('keydown', (e) => { if (e.key === 'Enter') _cbwStep1Next(); });
+            // Page type radio visual feedback
+            document.querySelectorAll('input[name="cbwPageType"]').forEach(r => {
+                r.addEventListener('change', () => {
+                    const isLoc = document.getElementById('cbwTypeLoc').checked;
+                    document.getElementById('cbwTypeStdLabel').classList.toggle('border-indigo-300', !isLoc);
+                    document.getElementById('cbwTypeStdLabel').classList.toggle('bg-indigo-50', !isLoc);
+                    document.getElementById('cbwTypeStdLabel').classList.toggle('border-gray-200', isLoc);
+                    document.getElementById('cbwTypeLocLabel').classList.toggle('border-indigo-300', isLoc);
+                    document.getElementById('cbwTypeLocLabel').classList.toggle('bg-indigo-50', isLoc);
+                    document.getElementById('cbwTypeLocLabel').classList.toggle('border-gray-200', !isLoc);
+                    // Hide AI option when location type selected
+                    const aiSection = document.querySelector('#cbwStep1 .flex.gap-3:last-of-type')?.closest('div');
+                    document.getElementById('cbwAiYesLabel').closest('.flex.gap-3').style.display = isLoc ? 'none' : '';
+                    document.querySelectorAll('#cbwStep1 p.text-sm.font-medium').forEach(el => { el.style.display = isLoc ? 'none' : ''; });
+                });
+            });
             // AI toggle visual feedback
             document.querySelectorAll('input[name="cbwUseAi"]').forEach(radio => {
                 radio.addEventListener('change', () => {
@@ -1238,6 +1371,16 @@
                 });
             });
             document.getElementById('cbwMenuParent').addEventListener('change', _cbwCheckParentWarning);
+
+            // Location Page Modal listeners
+            document.getElementById('locPageCloseBtn').addEventListener('click', _locClose);
+            document.getElementById('locGenerateBtn').addEventListener('click', _locGenerate);
+            document.getElementById('locAddOptionBtn').addEventListener('click', _locAddOption);
+            document.getElementById('locStep2BackBtn').addEventListener('click', () => {
+                document.getElementById('locStep2').classList.add('hidden');
+                document.getElementById('locStep1').classList.remove('hidden');
+            });
+            document.getElementById('locSaveBtn').addEventListener('click', _locSave);
 
             window.addEventListener('message', (event) => {
                 if (!event || !event.data || typeof event.data !== 'object') return;
@@ -1280,6 +1423,8 @@
                     // populateBoardDropdown already set the first filtered board; just render it
                     handleBoardSelected();
                 }
+                // Background: color any new boards that have fitzgeraldColorCoding but no colors yet
+                runFitzgeraldInitialSetup().catch(e => console.warn('Fitzgerald initial setup error:', e));
             });
         }
 
@@ -1420,6 +1565,12 @@
             _cbwPendingAutoAssign = false;
             _cbwDraftBoardId = null;
             document.getElementById('cbwBoardName').value = '';
+            // Reset page type to Standard
+            document.querySelector('input[name="cbwPageType"][value="standard"]').checked = true;
+            document.getElementById('cbwTypeStdLabel').classList.add('border-indigo-300', 'bg-indigo-50');
+            document.getElementById('cbwTypeStdLabel').classList.remove('border-gray-200');
+            document.getElementById('cbwTypeLocLabel').classList.remove('border-indigo-300', 'bg-indigo-50');
+            document.getElementById('cbwTypeLocLabel').classList.add('border-gray-200');
             document.querySelector('input[name="cbwUseAi"][value="no"]').checked = true;
             document.getElementById('cbwAiYesLabel').classList.remove('border-violet-500', 'bg-violet-50');
             document.getElementById('cbwAiYesLabel').classList.add('border-gray-200');
@@ -1504,6 +1655,12 @@
             }
             warnEl.classList.add('hidden');
             spacerEl.classList.remove('hidden');
+            const pageType = document.querySelector('input[name="cbwPageType"]:checked')?.value || 'standard';
+            if (pageType === 'location') {
+                _cbwClose();
+                openLocationPageModal(name);
+                return;
+            }
             _cbwUseAi = document.getElementById('cbwAiYes').checked;
             if (_cbwUseAi) {
                 _cbwStep = 2;
@@ -1816,6 +1973,194 @@
             openCreateBoardWizard();
         }
 
+        // ── Location Page Modal ──────────────────────────────────────────────
+        let _locEditableOptions = [];
+
+        function openLocationPageModal(prefillName = '') {
+            _locEditableOptions = [];
+            document.getElementById('locBoardName').value = prefillName;
+            document.getElementById('locLocation').value = '';
+            document.getElementById('locPeople').value = '';
+            document.getElementById('locActivity').value = '';
+            document.getElementById('locLangOverride').value = '';
+            document.getElementById('locMaxOptions').value = '30';
+            document.getElementById('locExclusions').value = '';
+            document.getElementById('locStep1').classList.remove('hidden');
+            document.getElementById('locStep2').classList.add('hidden');
+            document.getElementById('locationPageModal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('locLocation').focus(), 100);
+        }
+
+        function _locClose() {
+            document.getElementById('locationPageModal').classList.add('hidden');
+        }
+
+        async function _locGenerate() {
+            const location = document.getElementById('locLocation').value.trim();
+            if (!location) { document.getElementById('locLocation').focus(); showNotification('Location is required', 'error'); return; }
+            const name = document.getElementById('locBoardName').value.trim() || location;
+            const people = document.getElementById('locPeople').value.trim();
+            const activity = document.getElementById('locActivity').value.trim();
+            const exclusions = document.getElementById('locExclusions').value.trim();
+            const maxOptions = Math.min(50, Math.max(5, parseInt(document.getElementById('locMaxOptions').value, 10) || 30));
+
+            const btn = document.getElementById('locGenerateBtn');
+            btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating…';
+            try {
+                let prompt = `Generate UP TO ${maxOptions} UNIQUE AAC word and phrase options for someone who is at: ${location}.`;
+                if (people) prompt += ` People present: ${people}.`;
+                if (activity) prompt += ` Activity: ${activity}.`;
+                prompt += ` Focus on vocabulary, requests, comments, and phrases that would be useful in this specific context. Each option should be short (1-4 words).`;
+                if (exclusions) prompt += ` Do NOT include: ${exclusions}.`;
+                prompt += `\n\nREQUIREMENTS:\n1. Each option must be unique\n2. Return as JSON array of objects with keys: "option" (the label text), "plural" (plural form if noun, else null), "past_tense" (past tense if verb, else null)\n3. Return ONLY the JSON array.`;
+
+                const response = await fetch('/llm', {
+                    method: 'POST',
+                    headers: getAuthHeaders(),
+                    body: JSON.stringify({ count: maxOptions, prompt, response_format: 'json' }),
+                });
+                if (!response.ok) throw new Error(await response.text() || `HTTP ${response.status}`);
+                const data = await response.json();
+                _locEditableOptions = normalizeAIBulkGeneratedOptions(data, maxOptions);
+                if (!_locEditableOptions.length) { showNotification('No options returned — try again', 'error'); return; }
+                document.getElementById('locStep1').classList.add('hidden');
+                document.getElementById('locStep2').classList.remove('hidden');
+                _locRenderOptionsList();
+            } catch (e) {
+                showNotification('Generation failed: ' + e.message, 'error');
+            } finally {
+                btn.disabled = false; btn.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i> Generate Options';
+            }
+        }
+
+        function _locRenderOptionsList() {
+            _renderEditableOptionsList('locOptionsList', 'locOptionsCount', _locEditableOptions, _locRenderOptionsList);
+        }
+
+        function _locAddOption() {
+            _locEditableOptions.push({ label: '', plural: null, past_tense: null });
+            _locRenderOptionsList();
+            const inputs = document.querySelectorAll('#locOptionsList input[type=text]');
+            if (inputs.length) inputs[inputs.length - 1].focus();
+        }
+
+        function _locSyncOptionsFromDOM() {
+            document.querySelectorAll('#locOptionsList input[data-cbw-idx]').forEach(inp => {
+                const idx = parseInt(inp.dataset.cbwIdx, 10);
+                if (_locEditableOptions[idx]) _locEditableOptions[idx].label = inp.value.trim();
+            });
+            _locEditableOptions = _locEditableOptions.filter(o => o.label.trim());
+        }
+
+        async function _locSave() {
+            _locSyncOptionsFromDOM();
+            if (!_locEditableOptions.length) { showNotification('Add at least one option', 'error'); return; }
+            const name = document.getElementById('locBoardName').value.trim() || document.getElementById('locLocation').value.trim() || 'Location';
+            const location = document.getElementById('locLocation').value.trim();
+            const people = document.getElementById('locPeople').value.trim();
+            const activity = document.getElementById('locActivity').value.trim();
+            const langOverride = document.getElementById('locLangOverride').value.trim();
+            const exclusions = document.getElementById('locExclusions').value.trim();
+            const maxOptions = parseInt(document.getElementById('locMaxOptions').value, 10) || 30;
+
+            const btn = document.getElementById('locSaveBtn');
+            btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Saving…';
+            try {
+                // Build button payload
+                const perRow = GRID_COLS;
+                const buttons = _locEditableOptions.map((opt, i) => ({
+                    id: `loc_btn_${Date.now()}_${i}`,
+                    label: opt.label,
+                    text: opt.label,
+                    row: Math.floor(i / perRow),
+                    col: i % perRow,
+                    after_selection: 'do_nothing',
+                    action_type: 'announce',
+                    background_color: '#FFFFFF',
+                    text_color: '#000000',
+                    image_url: null,
+                    target_board_id: null,
+                    hidden: false,
+                    plural: opt.plural || null,
+                    past_tense: opt.past_tense || null,
+                }));
+
+                const llmPrompt = `Generate words and phrases for AAC communication at ${location}${people ? ' with ' + people : ''}${activity ? ' while ' + activity : ''}. Focus on vocabulary relevant to this specific context.`;
+
+                const boardPayload = {
+                    label: name,
+                    board_type: 'location',
+                    owner_scope: 'user',
+                    hidden: false,
+                    llm_prompt: llmPrompt,
+                    prompt_topic: name,
+                    prompt_exclusions: exclusions || null,
+                    fitzgeraldColorCoding: true,
+                    dynamic_rows: 1,
+                    buttons,
+                    location_name: location,
+                    people_present: people || null,
+                    activity: activity || null,
+                    language_override: langOverride || null,
+                    location_exclusions: exclusions || null,
+                    max_location_options: maxOptions,
+                    set_as_home: false,
+                };
+
+                const resp = await fetch('/api/tap-interface/boards', {
+                    method: 'POST',
+                    headers: getAuthHeaders(),
+                    body: JSON.stringify(boardPayload),
+                });
+                if (!resp.ok) throw new Error(await resp.text() || `HTTP ${resp.status}`);
+                const savedBoard = await resp.json();
+                const savedId = savedBoard?.board?.id || savedBoard?.id;
+
+                // Add to Location menu as a child
+                if (savedId) {
+                    try {
+                        const menuResp = await fetch('/api/tap-interface/boards-menu', { headers: getAuthHeaders() });
+                        if (menuResp.ok) {
+                            const menuData = await menuResp.json();
+                            let menuTree = Array.isArray(menuData.boards_menu) ? JSON.parse(JSON.stringify(menuData.boards_menu)) : [];
+                            const locationItem = menuTree.find(item => item.id === 'location_btn' || (item.special_function === 'location_picker'));
+                            const newMenuItem = { id: `menu_${savedId}`, label: name, board_id: savedId, source: 'custom', sort_order: 999, hidden: false, background_color: '#90CAF9', text_color: '#000000', children: [] };
+                            if (locationItem) {
+                                if (!Array.isArray(locationItem.children)) locationItem.children = [];
+                                locationItem.children.push(newMenuItem);
+                            } else {
+                                // No Location menu item yet — add as root
+                                menuTree.push(newMenuItem);
+                            }
+                            await fetch('/api/tap-interface/boards-menu', { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ boards_menu: menuTree }) });
+                        }
+                    } catch (menuErr) {
+                        console.error('[locSave] menu error:', menuErr);
+                    }
+                }
+
+                _locClose();
+                showNotification(`"${name}" location page created`, 'success');
+                await loadBoards();
+                if (savedId) {
+                    document.getElementById('selectBoard').value = savedId;
+                    handleBoardSelected();
+                    // Background image assignment
+                    (async () => {
+                        try {
+                            await fetch('/api/tap-interface/boards/assign-all-images', { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({}) });
+                            await loadBoards();
+                            const refreshed = allBoards.find(b => b.id === savedId);
+                            if (refreshed) { currentBoardData = JSON.parse(JSON.stringify(refreshed)); renderButtonGrid(); }
+                        } catch (e) { /* silent */ }
+                    })();
+                }
+            } catch (err) {
+                showNotification('Failed to create location page: ' + err.message, 'error');
+                btn.disabled = false; btn.innerHTML = '<i class="fas fa-check"></i> Create Location Page';
+            }
+        }
+
         function createNewBoardDraft(label = 'New Board') {
             currentBoardData = { id: '', label, board_type: 'static', source: 'custom', owner_scope: 'user', hidden: false, llm_prompt: '', prompt_topic: '', prompt_examples: '', prompt_exclusions: '', static_options: null, buttons: [] };
             document.getElementById('selectBoard').value = '';
@@ -1877,6 +2222,23 @@
         function bindBoardToForm() {
             if (!currentBoardData) return;
             document.getElementById('boardLabel').value = currentBoardData.label || '';
+            const fitzToggle = document.getElementById('fitzgeraldColorCoding');
+            const fitzRow = document.getElementById('fitzgeraldAnalyzeRow');
+            if (fitzToggle) {
+                fitzToggle.dataset.suppressChange = 'true';
+                fitzToggle.checked = !!currentBoardData.fitzgeraldColorCoding;
+                fitzToggle.dataset.suppressChange = 'false';
+                if (fitzRow) fitzRow.classList.toggle('hidden', !fitzToggle.checked);
+
+                // Auto-trigger analyze if fitzgeraldColorCoding is on but no buttons are colored yet
+                if (currentBoardData.fitzgeraldColorCoding) {
+                    const staticBtns = (currentBoardData.buttons || []).filter(b => b.label && b.button_type !== 'dynamic');
+                    const coloredCount = staticBtns.filter(b => b.background_color && b.background_color !== '#FFFFFF' && b.background_color !== '#ffffff').length;
+                    if (staticBtns.length > 0 && coloredCount === 0) {
+                        setTimeout(() => runFitzgeraldAnalysis(), 500);
+                    }
+                }
+            }
         }
 
         function updateBoardModeUI() {
@@ -1990,7 +2352,13 @@
                     } else if (buttonData && (buttonData.label || buttonData.button_type === 'dynamic')) {
                         buttonDiv.classList.add('has-content');
                         if (buttonData.after_selection === 'navigate' || buttonData.action_type === 'navigate') buttonDiv.classList.add('has-navigation');
-                        if (buttonData.background_color && buttonData.background_color !== '#FFFFFF') { buttonDiv.style.backgroundColor = buttonData.background_color; }
+                        if (buttonData.background_color && buttonData.background_color !== '#FFFFFF') {
+                            buttonDiv.style.backgroundColor = buttonData.background_color;
+                        } else if (currentBoardData.fitzgeraldColorCoding && buttonData.fitzgeraldColor && buttonData.fitzgeraldColor !== 'none' && buttonData.button_type !== 'dynamic') {
+                            const FITZ = { yellow:'#FFF176', orange:'#FFCC80', blue:'#90CAF9', green:'#A5D6A7', pink:'#F48FB1', white:'#F5F5F5' };
+                            const fitzBg = FITZ[buttonData.fitzgeraldColor];
+                            if (fitzBg) buttonDiv.style.backgroundColor = fitzBg;
+                        }
                         if (buttonData.text_color && buttonData.text_color !== '#000000') { buttonDiv.style.color = buttonData.text_color; }
                         if (buttonData.button_type === 'dynamic') {
                             buttonDiv.style.borderColor = '#7c3aed';
@@ -2386,6 +2754,24 @@
             } else {
                 modifierInfoRow.classList.add('hidden');
             }
+            // Fitzgerald color section — only for static buttons on color-coded boards
+            const fitzSection = document.getElementById('fitzgeraldColorSection');
+            const isStaticBtn = (resolvedData.button_type || 'static') === 'static';
+            const boardHasFitz = !!(currentBoardData?.fitzgeraldColorCoding);
+            if (fitzSection) {
+                fitzSection.classList.toggle('hidden', !(isStaticBtn && boardHasFitz));
+                if (isStaticBtn && boardHasFitz) {
+                    const color = resolvedData.fitzgeraldColor || 'none';
+                    const radio = document.querySelector(`input[name="fitzgeraldColor"][value="${color}"]`);
+                    if (radio) radio.checked = true;
+                    else { const none = document.querySelector('input[name="fitzgeraldColor"][value="none"]'); if (none) none.checked = true; }
+                    // Highlight selected swatch
+                    document.querySelectorAll('input[name="fitzgeraldColor"]').forEach(r => {
+                        const swatch = r.nextElementSibling;
+                        if (swatch) swatch.style.borderColor = r.checked ? '#4f46e5' : '#ccc';
+                    });
+                }
+            }
             updateButtonPreview();
             document.getElementById('buttonEditorModal').classList.remove('hidden');
         }
@@ -2447,7 +2833,10 @@
                     image_url: imageUrl || null,
                     background_color: bgColor,
                     text_color: textColor,
-                    hidden
+                    hidden,
+                    fitzgeraldColor: (currentBoardData?.fitzgeraldColorCoding && buttonType === 'static')
+                        ? (document.querySelector('input[name="fitzgeraldColor"]:checked')?.value || 'none')
+                        : (existingButton?.fitzgeraldColor || null),
                 });
             }
             renderButtonGrid();
@@ -3094,6 +3483,7 @@
                 created_during_migration: (currentBoardData.created_during_migration && buttons.length === 0) ? true : false,
                 dynamic_rows: boardType === 'static' ? (currentBoardData.dynamic_rows !== undefined ? currentBoardData.dynamic_rows : null) : null,
                 is_customized: true,
+                fitzgeraldColorCoding: !!(document.getElementById('fitzgeraldColorCoding')?.checked),
             };
             try {
                 let response;
@@ -4365,6 +4755,160 @@
             }
         }
 
+        // Fitzgerald color coding wiring
+        document.getElementById('fitzgeraldColorCoding')?.addEventListener('change', function() {
+            if (this.dataset.suppressChange === 'true') return; // skip programmatic set from bindBoardToForm
+            const fitzRow = document.getElementById('fitzgeraldAnalyzeRow');
+            if (fitzRow) fitzRow.classList.toggle('hidden', !this.checked);
+            if (currentBoardData) {
+                currentBoardData.fitzgeraldColorCoding = !!this.checked;
+                if (this.checked) runFitzgeraldAnalysis();
+            }
+        });
+
+        document.getElementById('analyzeFitzgeraldBtn')?.addEventListener('click', runFitzgeraldAnalysis);
+
+        document.getElementById('autoFitzBtn')?.addEventListener('click', async function() {
+            const text = document.getElementById('buttonText')?.value?.trim();
+            if (!text) return;
+            this.textContent = '...';
+            this.disabled = true;
+            try {
+                const resp = await fetch('/api/fitzgerald/analyze-buttons', {
+                    method: 'POST', headers: getAuthHeaders(),
+                    body: JSON.stringify({ buttons: [{ row: 0, col: 0, text }] })
+                });
+                if (resp.ok) {
+                    const data = await resp.json();
+                    const color = data.results?.[0]?.fitzgeraldColor || 'none';
+                    const radio = document.querySelector(`input[name="fitzgeraldColor"][value="${color}"]`);
+                    if (radio) {
+                        radio.checked = true;
+                        document.querySelectorAll('input[name="fitzgeraldColor"]').forEach(r => {
+                            const swatch = r.nextElementSibling;
+                            if (swatch) swatch.style.borderColor = r.checked ? '#4f46e5' : '#ccc';
+                        });
+                    }
+                }
+            } finally {
+                this.textContent = 'Auto-detect';
+                this.disabled = false;
+            }
+        });
+
+        document.querySelectorAll('input[name="fitzgeraldColor"]').forEach(r => {
+            r.addEventListener('change', () => {
+                document.querySelectorAll('input[name="fitzgeraldColor"]').forEach(radio => {
+                    const swatch = radio.nextElementSibling;
+                    if (swatch) swatch.style.borderColor = radio.checked ? '#4f46e5' : '#ccc';
+                });
+            });
+        });
+
+        let _fitzAnalysisInFlight = false;
+        async function runFitzgeraldAnalysis() {
+            if (!currentBoardData) return;
+            if (_fitzAnalysisInFlight) return;
+            _fitzAnalysisInFlight = true;
+            const statusEl = document.getElementById('fitzgeraldAnalyzeStatus');
+            const btn = document.getElementById('analyzeFitzgeraldBtn');
+            const overlay = document.getElementById('fitzgeraldProgressOverlay');
+            const detailEl = document.getElementById('fitzgeraldProgressDetail');
+            const staticButtons = (currentBoardData.buttons || []).filter(b => b.label && b.button_type !== 'dynamic');
+            if (!staticButtons.length) {
+                if (statusEl) statusEl.textContent = 'No static buttons to analyze.';
+                return;
+            }
+            if (overlay) overlay.classList.remove('hidden');
+            if (detailEl) detailEl.textContent = `Analyzing ${staticButtons.length} button${staticButtons.length !== 1 ? 's' : ''}…`;
+            if (statusEl) statusEl.textContent = '';
+            if (btn) btn.disabled = true;
+            try {
+                const resp = await fetch('/api/fitzgerald/analyze-buttons', {
+                    method: 'POST', headers: getAuthHeaders(),
+                    body: JSON.stringify({ buttons: staticButtons.map(b => ({ id: b.id, text: b.label })) })
+                });
+                if (!resp.ok) {
+                    let errDetail = `HTTP ${resp.status}`;
+                    try { const errBody = await resp.json(); errDetail = errBody.detail || errDetail; } catch {}
+                    throw new Error(errDetail);
+                }
+                const FITZ_HEX = { yellow:'#FFF176', orange:'#FFCC80', blue:'#90CAF9', green:'#A5D6A7', pink:'#F48FB1', white:'#F5F5F5' };
+                const data = await resp.json();
+                (data.results || []).forEach(r => {
+                    const btn = r.id
+                        ? currentBoardData.buttons.find(b => b.id === r.id)
+                        : currentBoardData.buttons.find(b => (b.row ?? 0) === r.row && (b.col ?? 0) === r.col);
+                    if (btn) {
+                        btn.fitzgeraldColor = r.fitzgeraldColor;
+                        const hex = FITZ_HEX[r.fitzgeraldColor];
+                        if (hex) btn.background_color = hex;
+                    }
+                });
+                currentBoardData.fitzgeraldColorCoding = true;
+                renderButtonGrid();
+                if (statusEl) statusEl.textContent = `Saving…`;
+                await saveBoard();
+                if (statusEl) statusEl.textContent = `Done — ${data.results?.length || 0} buttons colored and saved.`;
+            } catch (e) {
+                console.error('Fitzgerald analyze error:', e.message);
+                if (statusEl) statusEl.textContent = `Analysis failed: ${e.message}`;
+            } finally {
+                _fitzAnalysisInFlight = false;
+                if (overlay) overlay.classList.add('hidden');
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        // Silently analyzes all boards that have fitzgeraldColorCoding:true but no colored buttons yet.
+        // Runs in the background after initial load — does not touch currentBoardData or the UI.
+        async function runFitzgeraldInitialSetup() {
+            const FITZ_HEX = { yellow:'#FFF176', orange:'#FFCC80', blue:'#90CAF9', green:'#A5D6A7', pink:'#F48FB1', white:'#F5F5F5' };
+            const uncoloredBoards = allBoards.filter(board => {
+                if (!board.fitzgeraldColorCoding) return false;
+                const staticBtns = (board.buttons || []).filter(b => b.label && b.button_type !== 'dynamic');
+                if (!staticBtns.length) return false;
+                const colored = staticBtns.filter(b => b.background_color && b.background_color !== '#FFFFFF' && b.background_color !== '#ffffff').length;
+                return colored === 0;
+            });
+            if (!uncoloredBoards.length) return;
+            console.log(`🎨 Fitzgerald initial setup: analyzing ${uncoloredBoards.length} board(s)…`);
+            for (const board of uncoloredBoards) {
+                try {
+                    const staticBtns = (board.buttons || []).filter(b => b.label && b.button_type !== 'dynamic');
+                    const resp = await fetch('/api/fitzgerald/analyze-buttons', {
+                        method: 'POST', headers: getAuthHeaders(),
+                        body: JSON.stringify({ buttons: staticBtns.map(b => ({ id: b.id, text: b.label })) })
+                    });
+                    if (!resp.ok) continue;
+                    const data = await resp.json();
+                    (data.results || []).forEach(r => {
+                        const b = r.id
+                            ? board.buttons.find(b => b.id === r.id)
+                            : board.buttons.find(b => (b.row ?? 0) === r.row && (b.col ?? 0) === r.col);
+                        if (b) {
+                            b.fitzgeraldColor = r.fitzgeraldColor;
+                            const hex = FITZ_HEX[r.fitzgeraldColor];
+                            if (hex) b.background_color = hex;
+                        }
+                    });
+                    // Save the board directly without touching currentBoardData
+                    const boardId = board.id;
+                    const savePayload = { ...board };
+                    await fetch(`/api/tap-interface/boards/${boardId}`, {
+                        method: 'PUT', headers: getAuthHeaders(),
+                        body: JSON.stringify(savePayload)
+                    });
+                    // Update allBoards in-place so the UI reflects the changes if the board is later opened
+                    const idx = allBoards.findIndex(b => b.id === boardId);
+                    if (idx >= 0) allBoards[idx] = { ...allBoards[idx], buttons: board.buttons };
+                    console.log(`🎨 Fitzgerald initial setup: colored ${board.label || boardId}`);
+                } catch (e) {
+                    console.warn(`🎨 Fitzgerald initial setup failed for ${board.label || board.id}:`, e.message);
+                }
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', function() {
             const btn = document.getElementById('aiGenerateTargetBtn');
             if (btn) btn.addEventListener('click', openAiTargetBoardModal);
@@ -4426,7 +4970,6 @@
             { id: 'preview',   label: 'Preview',          enabled: true },
             { id: 'pastTense', label: 'Past Tense',       enabled: true },
             { id: 'plural',    label: 'Plural',           enabled: true },
-            { id: 'location',  label: 'Location',         enabled: false },
         ];
         let _actionBtnConfig = ACTION_BTN_DEFAULTS.map(d => ({ ...d }));
 
