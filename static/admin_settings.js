@@ -81,6 +81,7 @@ const autoCleanInput = document.getElementById('autoClean');
 const displaySplashInput = document.getElementById('displaySplash');
 const displaySplashTimeInput = document.getElementById('displaySplashTime');
 const enableMoodSelectionInput = document.getElementById('enableMoodSelection');
+const bravoAssistEnabledInput = document.getElementById('bravoAssistEnabled');
 const vocabularyLevelSelect = document.getElementById('vocabularyLevel');
 const ttsVoiceSelect = document.getElementById('ttsVoiceSelect');
 const testTtsVoiceButton = document.getElementById('testTtsVoiceButton');
@@ -802,6 +803,7 @@ async function loadSettings() {
         if (displaySplashInput) { displaySplashInput.checked = currentSettings.displaySplash || false; }
         if (displaySplashTimeInput) { displaySplashTimeInput.value = currentSettings.displaySplashTime || 3000; }
         if (enableMoodSelectionInput) { enableMoodSelectionInput.checked = currentSettings.enableMoodSelection || false; }
+        if (bravoAssistEnabledInput) { bravoAssistEnabledInput.checked = currentSettings.bravoAssistEnabled || false; }
         _moodOptionsFromSettings = Array.isArray(currentSettings.customMoodOptions) && currentSettings.customMoodOptions.length ? JSON.parse(JSON.stringify(currentSettings.customMoodOptions)) : null;
         // if (useTapInterfaceInput) { useTapInterfaceInput.checked = currentSettings.useTapInterface || false; } // Removed from UI
         if (enablePictogramsInput) { enablePictogramsInput.checked = currentSettings.enablePictograms !== false; }
@@ -1356,6 +1358,7 @@ async function saveSettings() {
     const newDisplaySplash = displaySplashInput ? displaySplashInput.checked : false;
     const newDisplaySplashTime = (displaySplashTimeInput && displaySplashTimeInput.value) ? parseInt(displaySplashTimeInput.value) : 3000;
     const newEnableMoodSelection = enableMoodSelectionInput.checked;
+    const newBravoAssistEnabled = bravoAssistEnabledInput ? bravoAssistEnabledInput.checked : false;
     // const newUseTapInterface = useTapInterfaceInput.checked; // Removed from UI
     const newEnablePictograms = enablePictogramsInput ? enablePictogramsInput.checked : true;
     const newDisableTapPictograms = disableTapPictogramsInput ? disableTapPictogramsInput.checked : false;
@@ -1471,6 +1474,7 @@ async function saveSettings() {
         speech_rate: parseInt(newSpeechRate),
         applicationVolume: newApplicationVolume,
         enableMoodSelection: newEnableMoodSelection,
+        bravoAssistEnabled: newBravoAssistEnabled,
         customMoodOptions: _moodOptionsFromSettings,
         useTapInterface: newUseTapInterface,
         selected_tts_voice_name: newDefaultPartnerVoice,

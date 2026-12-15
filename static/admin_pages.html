@@ -42,6 +42,13 @@
     .btn-list-del:hover { background:#ffe4e6; }
     .btn-list-copy { padding:3px 9px; background:#f0fdf4; color:#16a34a; border:1px solid #bbf7d0; border-radius:4px; font-size:0.75rem; cursor:pointer; }
     .btn-list-copy:hover { background:#dcfce7; }
+    /* Fitzgerald color dot on button list rows */
+    .fitz-dot { width:12px; height:12px; border-radius:50%; border:1px solid rgba(0,0,0,0.15); flex-shrink:0; }
+    /* Fitzgerald color picker in button editor */
+    .fitz-opt { display:flex; align-items:center; gap:4px; cursor:pointer; }
+    .fitz-opt input[type=radio] { display:none; }
+    .fitz-swatch { display:inline-block; width:22px; height:22px; border-radius:4px; transition:transform 0.1s,box-shadow 0.1s; }
+    .fitz-opt:has(input:checked) .fitz-swatch { transform:scale(1.25); box-shadow:0 0 0 2px #6366f1; }
     /* Copy Button Modal */
     #copyButtonModal .copy-modal-inner { position:relative; top:10vh; margin:0 auto; max-width:420px; background:#fff; border-radius:12px; box-shadow:0 20px 60px rgba(0,0,0,0.25); padding:1.5rem; }
     #copyButtonModal h3 { font-size:1rem; font-weight:700; color:#111827; margin:0 0 0.25rem; }
@@ -2202,6 +2209,21 @@
                 </select>
                 <p class="mt-1 text-sm text-gray-500">Choose how button scanning works on this page. Column scanning scans left-to-right, top-to-bottom. Row scanning announces each row, then scans buttons within the selected row.</p>
             </div>
+            <div class="mb-4">
+                <label class="flex items-center gap-3">
+                    <input type="checkbox" id="fitzgeraldColorCoding" class="w-4 h-4 text-indigo-600 rounded">
+                    <div>
+                        <span class="text-sm font-medium text-gray-700">Fitzgerald Color Coding</span>
+                        <p class="text-xs text-gray-500 mt-0.5">Color-code static buttons by part of speech using the Modified Fitzgerald Key. When enabled, colors are applied to the tap interface.</p>
+                    </div>
+                </label>
+                <div id="fitzgeraldAnalyzeRow" class="mt-2 hidden flex items-center gap-3">
+                    <button type="button" id="analyzeFitzgeraldBtn" class="px-3 py-1.5 bg-yellow-500 text-white text-sm rounded-md hover:bg-yellow-600 font-medium">
+                        <i class="fas fa-palette mr-1"></i>Analyze Colors Now
+                    </button>
+                    <span id="fitzgeraldAnalyzeStatus" class="text-xs text-gray-500"></span>
+                </div>
+            </div>
             <div class="flex space-x-3">
                 <button type="button" id="updatePageBtn" class="px-4 py-2 bg-indigo-600 text-white rounded-md shadow-sm hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">Save Page Settings</button>
                 <button type="button" id="deletePage" class="px-4 py-2 bg-red-600 text-white rounded-md shadow-sm hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500">Delete Page</button>
@@ -2453,6 +2475,22 @@
                             <input type="checkbox" id="buttonHidden" class="mr-2">
                             <span class="text-sm font-medium text-gray-700">Hide this button</span>
                         </label>
+                    </div>
+                    <!-- Fitzgerald Color (shown only when page has color coding enabled) -->
+                    <div class="mb-4 hidden" id="fitzgeraldColorSection">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Fitzgerald Color
+                            <button type="button" id="autoFitzBtn" class="ml-2 px-2 py-0.5 text-xs bg-yellow-100 text-yellow-800 rounded hover:bg-yellow-200 font-normal">Auto-detect</button>
+                        </label>
+                        <div class="flex gap-2 flex-wrap">
+                            <label class="fitz-opt" title="Pronoun"><input type="radio" name="fitzgeraldColor" value="yellow"><span class="fitz-swatch" style="background:#FFF176;border:1px solid #ccc;"></span><span class="text-xs">Pronoun</span></label>
+                            <label class="fitz-opt" title="Verb / Action"><input type="radio" name="fitzgeraldColor" value="orange"><span class="fitz-swatch" style="background:#FFCC80;border:1px solid #ccc;"></span><span class="text-xs">Verb</span></label>
+                            <label class="fitz-opt" title="Noun"><input type="radio" name="fitzgeraldColor" value="blue"><span class="fitz-swatch" style="background:#90CAF9;border:1px solid #ccc;"></span><span class="text-xs">Noun</span></label>
+                            <label class="fitz-opt" title="Descriptor / Adjective"><input type="radio" name="fitzgeraldColor" value="green"><span class="fitz-swatch" style="background:#A5D6A7;border:1px solid #ccc;"></span><span class="text-xs">Descriptor</span></label>
+                            <label class="fitz-opt" title="Social / Greeting"><input type="radio" name="fitzgeraldColor" value="pink"><span class="fitz-swatch" style="background:#F48FB1;border:1px solid #ccc;"></span><span class="text-xs">Social</span></label>
+                            <label class="fitz-opt" title="Preposition / Article"><input type="radio" name="fitzgeraldColor" value="white"><span class="fitz-swatch" style="background:#F5F5F5;border:1px solid #ccc;"></span><span class="text-xs">Prep/Article</span></label>
+                            <label class="fitz-opt" title="No color"><input type="radio" name="fitzgeraldColor" value="none" checked><span class="fitz-swatch" style="background:white;border:2px dashed #ccc;"></span><span class="text-xs">None</span></label>
+                        </div>
                     </div>
                 </div>
                 

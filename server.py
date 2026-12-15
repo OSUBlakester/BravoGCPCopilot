@@ -27782,8 +27782,10 @@ def normalize_boards_menu_items(
                 continue
 
             raw_board_id = str(item.get('board_id') or '').strip()
-            # board_id is optional; only validate if provided
-            board_id: Optional[str] = raw_board_id if raw_board_id and raw_board_id in valid_board_ids else None
+            # board_id is optional; keep any non-empty value — validation against
+            # valid_board_ids is skipped because newly-created boards may not yet
+            # be reflected in the loaded config snapshot.
+            board_id: Optional[str] = raw_board_id if raw_board_id else None
 
             label = str(item.get('label') or board_id or f'Menu Item {index + 1}')
             item_id = str(item.get('id') or '').strip()
@@ -27805,12 +27807,9 @@ def normalize_boards_menu_items(
                 'custom_audio_file': item.get('custom_audio_file'),
                 'background_color': item.get('background_color') or '#FFFFFF',
                 'text_color': item.get('text_color') or '#000000',
+                'special_function': item.get('special_function') or None,
                 'children': normalized_children,
             }
-
-            # Enforce leaf-only board target assignment.
-            if len(normalized_children) > 0:
-                normalized_item['board_id'] = None
 
             normalized_level.append(normalized_item)
 
@@ -30196,6 +30195,7 @@ async def get_tap_interface_config(
 
         config_response = dict(config_data)
         config_response['buttons'] = compose_legacy_buttons_from_boards_menu(config_data)
+        config_response['bravoAssistEnabled'] = bool(settings.get('bravoAssistEnabled', False))
         _rewrite_image_urls(config_response)
         return JSONResponse(content=config_response)
     except Exception as e:
@@ -30359,6 +30359,32 @@ async def get_tap_boards_menu_config(
         boards = config_data.get('boards') if isinstance(config_data.get('boards'), list) else []
         boards_menu = config_data.get('boards_menu') if isinstance(config_data.get('boards_menu'), list) else []
         board_settings = config_data.get('board_settings') if isinstance(config_data.get('board_settings'), dict) else {}
+
+        # Repair pass: re-link location board children whose board_id was previously stripped
+        location_boards_by_label = {
+            str(b.get('label') or '').strip().lower(): b.get('id')
+            for b in boards
+            if isinstance(b, dict) and str(b.get('board_type') or '') == 'location' and b.get('id')
+        }
+        menu_repaired = False
+        def _repair_location_children(items: list) -> None:
+            nonlocal menu_repaired
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                if item.get('special_function') == 'location_picker' and isinstance(item.get('children'), list):
+                    for child in item['children']:
+                        if isinstance(child, dict) and not child.get('board_id'):
+                            match_id = location_boards_by_label.get(str(child.get('label') or '').strip().lower())
+                            if match_id:
+                                child['board_id'] = match_id
+                                menu_repaired = True
+                if isinstance(item.get('children'), list):
+                    _repair_location_children(item['children'])
+        _repair_location_children(boards_menu)
+        if menu_repaired:
+            config_data['boards_menu'] = boards_menu
+            await save_tap_nav_config(account_id, aac_user_id, config_data)
 
         boards_menu_sorted = sort_boards_menu_tree(boards_menu)
 
@@ -30651,6 +30677,47 @@ async def create_tap_board(
         if payload.set_as_home:
             board_settings['home_board_id'] = board_id
         config_data['board_settings'] = board_settings
+
+        # If this is a location board, auto-add it as a child of the Location menu item
+        if str(board.get('board_type') or '') == 'location':
+            boards_menu = config_data.get('boards_menu') if isinstance(config_data.get('boards_menu'), list) else []
+            logging.info(f"[locBoard] Creating location board '{board_id}'. boards_menu has {len(boards_menu)} items. IDs: {[i.get('id') for i in boards_menu if isinstance(i, dict)]}")
+            new_menu_child = {
+                'id': f'menu_{board_id}',
+                'label': board.get('label', board_id),
+                'board_id': board_id,
+                'source': 'custom',
+                'source_button_id': None,
+                'sort_order': 999,
+                'hidden': False,
+                'image_url': None,
+                'speech_text': None,
+                'custom_audio_file': None,
+                'background_color': '#90CAF9',
+                'text_color': '#000000',
+                'special_function': None,
+                'children': [],
+            }
+            location_item = next(
+                (item for item in boards_menu
+                 if isinstance(item, dict) and (
+                     item.get('id') == 'location_btn' or
+                     item.get('special_function') == 'location_picker' or
+                     str(item.get('label') or '').strip().lower() == 'location'
+                 )),
+                None
+            )
+            logging.info(f"[locBoard] Location menu item found: {location_item.get('id') if location_item else 'NOT FOUND'}")
+            if location_item is not None:
+                if not isinstance(location_item.get('children'), list):
+                    location_item['children'] = []
+                location_item['children'].append(new_menu_child)
+                logging.info(f"[locBoard] Added '{board_id}' as child of Location menu. Children now: {len(location_item['children'])}")
+            else:
+                boards_menu.append(new_menu_child)
+                logging.info(f"[locBoard] No Location parent found — added '{board_id}' as root menu item")
+            config_data['boards_menu'] = boards_menu
+
         config_data['updated_at'] = dt.now().isoformat()
 
         success = await save_tap_nav_config(account_id, aac_user_id, config_data)
@@ -35892,9 +35959,9 @@ appropriate button type depends on the topic:
 - Navigation hubs → navigation buttons pointing to sub-pages
 
 ─── SUPPORTED BRAVO ASSIST OPERATIONS ─────────────────────────────────────────────────────
-1. update_current_state: Change location, people present, or activity.
-   Use when admin says things like: "change location to home", "we're at the park now",
-   "update people to just Mom", "set activity to watching TV".
+1. create_location_page: Create a new Location page for a specific place, people, and activity.
+   Use when admin says things like: "add a location page for home", "create a location for the park with Mom",
+   "add a new location", "create a location page", "update location", "change location".
 
 2. update_narrative: Add or modify text in the user's profile narrative.
    Use when admin says things like: "add to the user profile", "update the user narrative",
@@ -35992,7 +36059,7 @@ context only — to understand what already exists, NOT to supply new values.
 STEP 1 — Identify the operation_type from the command.
 STEP 2 — Extract params for ONLY that operation. The new value MUST be explicitly stated in
 the command. If it is NOT explicitly stated, leave the param empty and go to STEP 3.
-- update_current_state: {{"field": "location"|"people"|"activity", "value": "..."}}
+- create_location_page: {{"page_name": "...", "location_name": "...", "people_present": "...", "activity": "...", "max_options": 30}}
 - update_narrative: {{"fact": "..."}}
 - add_diary_entry: {{"date": "YYYY-MM-DD", "entry": "..."}}
 - create_page: {{"page_name": "...", "description": "...", "button_count": 10}}
@@ -36000,10 +36067,12 @@ the command. If it is NOT explicitly stated, leave the param empty and go to STE
 - update_button: {{"page_name": "...", "button_text": "...", "field": "text"|"hidden", "value": "..."}}
 
 STEP 3 — If the value/content is missing from the command, ask for it using EXACTLY these questions:
+- create_location_page (no page name): "What should the new Location page be called?"
+- create_location_page (no location_name): "What is the location? For example, home, school, or the park."
+- create_location_page (no people_present): "Who will be present at this location?"
+- create_location_page (no activity): "What activity will be taking place?"
+- create_location_page (no max_options): "How many options should be generated for this page?"
 - update_narrative (no new content stated): "What would you like to add to the User Narrative?"
-- update_current_state location (no new value): "What is the current location?"
-- update_current_state people (no new value): "Who is currently present?"
-- update_current_state activity (no new value): "What activity is taking place?"
 - add_diary_entry (no entry text): "What would you like to record in the diary?"
 - create_page (no page name): "What should the new page be called?"
 - add_button (no button text): "What should the button say?"
@@ -36059,28 +36128,127 @@ async def bravo_assist_execute(
     op = request_data.operation_type
     params = request_data.params
 
-    if op == "update_current_state":
-        location = params.get("location", "").strip()
-        people = params.get("people", "").strip()
+    if op == "create_location_page":
+        page_name = params.get("page_name", "").strip()
+        location_name = params.get("location_name", "").strip()
+        people_present = params.get("people_present", "").strip()
         activity = params.get("activity", "").strip()
-        if not any([location, people, activity]):
-            raise HTTPException(status_code=400, detail="At least one of location, people, or activity is required.")
-        current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT) or {}
-        updates = []
-        if location:
-            current_state["location"] = location
-            updates.append(f"Location: \"{location}\"")
-        if people:
-            current_state["people"] = people
-            updates.append(f"People present: \"{people}\"")
-        if activity:
-            current_state["activity"] = activity
-            updates.append(f"Activity: \"{activity}\"")
-        from datetime import datetime, timezone
-        current_state["saved_at"] = datetime.now(timezone.utc).isoformat()
-        await save_firestore_document(account_id, aac_user_id, "info/current_state", current_state)
+        max_options = int(params.get("max_options", 30))
+        if not page_name:
+            raise HTTPException(status_code=400, detail="page_name is required.")
+        if not location_name:
+            raise HTTPException(status_code=400, detail="location_name is required.")
+
+        llm_settings = await load_settings_from_file(account_id, aac_user_id)
+        vocab_level = llm_settings.get("vocabularyLevel", "functional")
+        button_count = min(max(max_options, 10), 100)
+
+        location_prompt = f"""Generate exactly {button_count} short AAC button labels for a location page.
+Location: {location_name}
+{f"People present: {people_present}" if people_present else ""}
+{f"Activity: {activity}" if activity else ""}
+Vocabulary level: {vocab_level}
+
+Rules:
+- Each label is 1-5 words, natural to say aloud
+- Include a mix of requests, comments, questions, and conversational phrases relevant to this specific location, people, and activity
+- First person perspective
+- No duplicates
+
+Respond with ONLY a JSON array of strings, e.g.: ["I want to go home", "Can we eat now", "That was fun"]"""
+
+        raw_buttons = await _generate_gemini_content_with_fallback(
+            prompt_text=location_prompt,
+            generation_config={"temperature": 0.7, "max_output_tokens": 1024},
+            account_id=account_id,
+            aac_user_id=aac_user_id,
+        )
+        cleaned_buttons = raw_buttons.strip()
+        if cleaned_buttons.startswith("```"):
+            lines = cleaned_buttons.split("\n")
+            cleaned_buttons = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+        try:
+            import re as _re2
+            m = _re2.search(r'\[.*\]', cleaned_buttons, _re2.DOTALL)
+            button_labels = json.loads(m.group(0)) if m else []
+            if not isinstance(button_labels, list):
+                button_labels = []
+        except (json.JSONDecodeError, AttributeError):
+            button_labels = []
+
+        import uuid as _uuid2
+        import math as _math
+        per_row = 8
+        grid_rows = int(llm_settings.get("tapWordsRows", 5))
+        dynamic_rows = 1
+        static_rows = max(0, grid_rows - dynamic_rows)
+        max_first_page = static_rows * per_row
+
+        buttons = []
+        for i, label in enumerate(button_labels[:button_count]):
+            is_overflow = i >= max_first_page
+            buttons.append({
+                "id": f"loc_btn_{_uuid2.uuid4().hex[:8]}_{i}",
+                "label": label,
+                "text": label,
+                "row": None if is_overflow else i // per_row,
+                "col": None if is_overflow else i % per_row,
+                "pool_index": i if is_overflow else None,
+                "after_selection": "do_nothing",
+                "action_type": "announce",
+                "background_color": "#FFFFFF",
+                "text_color": "#000000",
+                "image_url": None,
+                "target_board_id": None,
+                "hidden": False,
+            })
+
+        llm_prompt = f"Generate words and phrases for AAC communication at {location_name}{' with ' + people_present if people_present else ''}{' while ' + activity if activity else ''}. Focus on vocabulary relevant to this specific context."
+        board_payload = {
+            "label": page_name,
+            "board_type": "location",
+            "owner_scope": "user",
+            "hidden": False,
+            "llm_prompt": llm_prompt,
+            "prompt_topic": page_name,
+            "fitzgeraldColorCoding": True,
+            "dynamic_rows": 1,
+            "buttons": buttons,
+            "location_name": location_name,
+            "people_present": people_present or None,
+            "activity": activity or None,
+            "language_override": None,
+            "location_exclusions": None,
+            "max_location_options": button_count,
+        }
+
+        config_data = await load_tap_nav_config(account_id, aac_user_id) or {}
+
+        import time as _time2
+        board_id = f"board_{page_name.lower().replace(' ', '_')}_{int(_time2.time())}"
+        normalized = _normalize_board_payload(board_payload, board_id)
+        boards = config_data.get("boards", [])
+        boards.append(normalized)
+        config_data["boards"] = boards
+
+        # Place under Location menu (same logic as create_tap_board endpoint)
+        boards_menu = config_data.get("boards_menu", [])
+        location_parent = next(
+            (item for item in boards_menu
+             if item.get("id") == "location_btn"
+             or item.get("special_function") == "location_picker"
+             or str(item.get("label", "")).lower() == "location"),
+            None
+        )
+        if location_parent is not None:
+            children = location_parent.get("children", [])
+            children.append({"id": f"loc_child_{board_id}", "label": page_name, "board_id": board_id})
+            location_parent["children"] = children
+            config_data["boards_menu"] = boards_menu
+
+        await save_tap_nav_config(account_id, aac_user_id, config_data)
         await cache_manager.invalidate_cache(account_id, aac_user_id)
-        return {"success": True, "message": f"Current state updated. {', '.join(updates)}. Done."}
+        return {"success": True, "message": f"Location page \"{page_name}\" created with {len(buttons)} buttons and added to the Location menu. Done."}
 
     elif op == "update_narrative":
         fact_text = params.get("fact", "").strip()

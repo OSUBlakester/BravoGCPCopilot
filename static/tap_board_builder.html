@@ -842,7 +842,9 @@
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Language Override <span class="text-gray-400 font-normal">(optional)</span></label>
-                            <input type="text" id="locLangOverride" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g. Spanish">
+                            <select id="locLangOverride" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm bg-white">
+                                <option value="">— None (use default) —</option>
+                            </select>
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Max Options <span class="text-gray-400 font-normal text-xs">(5–50)</span></label>
@@ -852,6 +854,13 @@
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Exclusions <span class="text-gray-400 font-normal">(optional)</span></label>
                         <input type="text" id="locExclusions" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g. yes, no, more">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Position in Location Menu</label>
+                        <select id="locPosition" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm bg-white">
+                            <option value="last">Last</option>
+                            <option value="first">First</option>
+                        </select>
                     </div>
                 </div>
                 <div class="flex justify-end mt-5">
@@ -1424,7 +1433,7 @@
                     handleBoardSelected();
                 }
                 // Background: color any new boards that have fitzgeraldColorCoding but no colors yet
-                runFitzgeraldInitialSetup().catch(e => console.warn('Fitzgerald initial setup error:', e));
+                (window.runFitzgeraldInitialSetup || runFitzgeraldInitialSetup)().catch(e => console.warn('Fitzgerald initial setup error:', e));
             });
         }
 
@@ -1976,6 +1985,27 @@
         // ── Location Page Modal ──────────────────────────────────────────────
         let _locEditableOptions = [];
 
+        async function _loadLocLangOptions(selectedValue = '') {
+            const sel = document.getElementById('locLangOverride');
+            if (!sel) return;
+            try {
+                const resp = await fetch('/api/settings', { headers: getAuthHeaders() });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const settings = await resp.json();
+                const langs = Array.isArray(settings.locationOverrideLanguages) ? settings.locationOverrideLanguages : [];
+                sel.innerHTML = '<option value="">— None (use default) —</option>';
+                langs.forEach(locale => {
+                    const opt = document.createElement('option');
+                    opt.value = locale;
+                    opt.textContent = locale; // display as locale tag; matches user_current_admin behaviour
+                    sel.appendChild(opt);
+                });
+                if (selectedValue) sel.value = selectedValue;
+            } catch (e) {
+                // Keep the "None" placeholder on error
+            }
+        }
+
         function openLocationPageModal(prefillName = '') {
             _locEditableOptions = [];
             document.getElementById('locBoardName').value = prefillName;
@@ -1985,6 +2015,8 @@
             document.getElementById('locLangOverride').value = '';
             document.getElementById('locMaxOptions').value = '30';
             document.getElementById('locExclusions').value = '';
+            document.getElementById('locPosition').value = 'last';
+            _loadLocLangOptions();
             document.getElementById('locStep1').classList.remove('hidden');
             document.getElementById('locStep2').classList.add('hidden');
             document.getElementById('locationPageModal').classList.remove('hidden');
@@ -2062,28 +2094,36 @@
             const langOverride = document.getElementById('locLangOverride').value.trim();
             const exclusions = document.getElementById('locExclusions').value.trim();
             const maxOptions = parseInt(document.getElementById('locMaxOptions').value, 10) || 30;
+            const position = document.getElementById('locPosition').value || 'last';
 
             const btn = document.getElementById('locSaveBtn');
             btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Saving…';
             try {
                 // Build button payload
                 const perRow = GRID_COLS;
-                const buttons = _locEditableOptions.map((opt, i) => ({
-                    id: `loc_btn_${Date.now()}_${i}`,
-                    label: opt.label,
-                    text: opt.label,
-                    row: Math.floor(i / perRow),
-                    col: i % perRow,
-                    after_selection: 'do_nothing',
-                    action_type: 'announce',
-                    background_color: '#FFFFFF',
-                    text_color: '#000000',
-                    image_url: null,
-                    target_board_id: null,
-                    hidden: false,
-                    plural: opt.plural || null,
-                    past_tense: opt.past_tense || null,
-                }));
+                const explicitDynamic = 1; // location boards always have 1 dynamic row
+                const maxStaticRowsLoc = Math.max(0, tapWordsRows - explicitDynamic);
+                const maxOnFirstPageLoc = maxStaticRowsLoc * perRow;
+                const buttons = _locEditableOptions.map((opt, i) => {
+                    const isOverflow = i >= maxOnFirstPageLoc;
+                    return {
+                        id: `loc_btn_${Date.now()}_${i}`,
+                        label: opt.label,
+                        text: opt.label,
+                        row: isOverflow ? null : Math.floor(i / perRow),
+                        col: isOverflow ? null : (i % perRow),
+                        pool_index: isOverflow ? i : null,
+                        after_selection: 'do_nothing',
+                        action_type: 'announce',
+                        background_color: '#FFFFFF',
+                        text_color: '#000000',
+                        image_url: null,
+                        target_board_id: null,
+                        hidden: false,
+                        plural: opt.plural || null,
+                        past_tense: opt.past_tense || null,
+                    };
+                });
 
                 const llmPrompt = `Generate words and phrases for AAC communication at ${location}${people ? ' with ' + people : ''}${activity ? ' while ' + activity : ''}. Focus on vocabulary relevant to this specific context.`;
 
@@ -2116,28 +2156,7 @@
                 const savedBoard = await resp.json();
                 const savedId = savedBoard?.board?.id || savedBoard?.id;
 
-                // Add to Location menu as a child
-                if (savedId) {
-                    try {
-                        const menuResp = await fetch('/api/tap-interface/boards-menu', { headers: getAuthHeaders() });
-                        if (menuResp.ok) {
-                            const menuData = await menuResp.json();
-                            let menuTree = Array.isArray(menuData.boards_menu) ? JSON.parse(JSON.stringify(menuData.boards_menu)) : [];
-                            const locationItem = menuTree.find(item => item.id === 'location_btn' || (item.special_function === 'location_picker'));
-                            const newMenuItem = { id: `menu_${savedId}`, label: name, board_id: savedId, source: 'custom', sort_order: 999, hidden: false, background_color: '#90CAF9', text_color: '#000000', children: [] };
-                            if (locationItem) {
-                                if (!Array.isArray(locationItem.children)) locationItem.children = [];
-                                locationItem.children.push(newMenuItem);
-                            } else {
-                                // No Location menu item yet — add as root
-                                menuTree.push(newMenuItem);
-                            }
-                            await fetch('/api/tap-interface/boards-menu', { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ boards_menu: menuTree }) });
-                        }
-                    } catch (menuErr) {
-                        console.error('[locSave] menu error:', menuErr);
-                    }
-                }
+                // Menu placement is handled server-side in create_tap_board when board_type === 'location'
 
                 _locClose();
                 showNotification(`"${name}" location page created`, 'success');
@@ -2145,14 +2164,27 @@
                 if (savedId) {
                     document.getElementById('selectBoard').value = savedId;
                     handleBoardSelected();
-                    // Background image assignment
+                    // Background: Fitzgerald colors → image assignment → reload
+                    _showEnrichmentBanner('Assigning colors…');
                     (async () => {
                         try {
+                            // 1. Fitzgerald color analysis — reuse runFitzgeraldAnalysis which
+                            //    calls the endpoint correctly AND saves results back to the board
+                            await (window.runFitzgeraldAnalysis || runFitzgeraldAnalysis)();
+                            // 2. Image assignment
+                            _showEnrichmentBanner('Assigning images… (this may take a minute)');
                             await fetch('/api/tap-interface/boards/assign-all-images', { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({}) });
+                            // 3. Reload and re-render
+                            _showEnrichmentBanner('Finishing up…');
                             await loadBoards();
                             const refreshed = allBoards.find(b => b.id === savedId);
                             if (refreshed) { currentBoardData = JSON.parse(JSON.stringify(refreshed)); renderButtonGrid(); }
-                        } catch (e) { /* silent */ }
+                            _hideEnrichmentBanner();
+                            showNotification('Colors and images assigned', 'success');
+                        } catch (e) {
+                            console.error('[locSave] post-save enrichment error:', e);
+                            _hideEnrichmentBanner();
+                        }
                     })();
                 }
             } catch (err) {
@@ -2235,7 +2267,7 @@
                     const staticBtns = (currentBoardData.buttons || []).filter(b => b.label && b.button_type !== 'dynamic');
                     const coloredCount = staticBtns.filter(b => b.background_color && b.background_color !== '#FFFFFF' && b.background_color !== '#ffffff').length;
                     if (staticBtns.length > 0 && coloredCount === 0) {
-                        setTimeout(() => runFitzgeraldAnalysis(), 500);
+                        setTimeout(() => (window.runFitzgeraldAnalysis || runFitzgeraldAnalysis)(), 500);
                     }
                 }
             }
@@ -2285,7 +2317,12 @@
             currentOverflowPageMap = null; // Reset module-level map; drag handlers read it
             const allButtons = Array.isArray(currentBoardData.buttons) ? currentBoardData.buttons : [];
             const totalPoolOptions = allButtons.filter(b => b && b.pool_index !== null && b.pool_index !== undefined).length;
-            const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(totalPoolOptions / pageSize)) : 1;
+            // Location boards: page 0 is always the explicit row/col buttons; overflow pool buttons are page 1+
+            const totalPages = pageSize > 0
+                ? (boardType === 'location'
+                    ? 1 + (totalPoolOptions > 0 ? Math.ceil(totalPoolOptions / pageSize) : 0)
+                    : Math.max(1, Math.ceil(totalPoolOptions / pageSize)))
+                : 1;
 
             if (adminPageIndex > 0 && pageSize > 0) {
                 const startIdx = adminPageIndex * pageSize;
@@ -2334,7 +2371,7 @@
                     } else if (useHybridPages) {
                         activeDynamicRows = tapDynamicRows;
                     }
-                    const isDynamicSlot = (boardType === 'ai') || ((activeDynamicRows > 0) && boardType === 'static' && row >= staticRowsCount);
+                    const isDynamicSlot = (boardType === 'ai') || ((activeDynamicRows > 0) && (boardType === 'static' || boardType === 'location') && row >= staticRowsCount);
                     // On page > 0, use the overflow map for static rows; for dynamic rows use normal lookup
                     const buttonData = (currentOverflowPageMap && row < staticRowsCount)
                         ? (currentOverflowPageMap.get(`${row}:${col}`) || null)
@@ -3197,7 +3234,7 @@
             } else if (useHybridPages) {
                 activeDynamicRows = tapDynamicRows;
             }
-            if (boardType === 'static') {
+            if (boardType === 'static' || boardType === 'location') {
                 return Math.max(0, tapWordsRows - activeDynamicRows);
             }
             return tapWordsRows;
@@ -3818,6 +3855,30 @@
             notification.textContent = message;
             notification.className = `notification ${type} show`;
             setTimeout(() => notification.classList.remove('show'), 2500);
+        }
+
+        function _showEnrichmentBanner(message) {
+            let banner = document.getElementById('enrichmentBanner');
+            if (!banner) {
+                banner = document.createElement('div');
+                banner.id = 'enrichmentBanner';
+                banner.style.cssText = 'position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1e40af;color:#fff;padding:10px 20px;border-radius:8px;font-size:13px;font-weight:500;display:flex;align-items:center;gap:10px;z-index:9999;box-shadow:0 4px 12px rgba(0,0,0,0.2);';
+                banner.innerHTML = '<svg style="width:16px;height:16px;animation:spin 1s linear infinite;flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg><span id="enrichmentBannerText"></span>';
+                if (!document.querySelector('style#enrichmentSpinStyle')) {
+                    const s = document.createElement('style');
+                    s.id = 'enrichmentSpinStyle';
+                    s.textContent = '@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}';
+                    document.head.appendChild(s);
+                }
+                document.body.appendChild(banner);
+            }
+            document.getElementById('enrichmentBannerText').textContent = message;
+            banner.style.display = 'flex';
+        }
+
+        function _hideEnrichmentBanner() {
+            const banner = document.getElementById('enrichmentBanner');
+            if (banner) banner.style.display = 'none';
         }
 
         function escapeHtml(value) { return String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;'); }
@@ -4859,6 +4920,10 @@
                 if (btn) btn.disabled = false;
             }
         }
+
+        // Expose to global scope so callers in other script blocks can reach them
+        window.runFitzgeraldAnalysis = function() { return runFitzgeraldAnalysis(); };
+        window.runFitzgeraldInitialSetup = function() { return runFitzgeraldInitialSetup(); };
 
         // Silently analyzes all boards that have fitzgeraldColorCoding:true but no colored buttons yet.
         // Runs in the background after initial load — does not touch currentBoardData or the UI.

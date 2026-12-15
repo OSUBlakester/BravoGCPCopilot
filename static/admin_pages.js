@@ -24,6 +24,17 @@ let _anbPlaceholderPos = null; // {row,col} of pre-inserted placeholder for manu
 // Global layout setting (loaded from /api/settings)
 let _globalGridColumns = 6;
 
+// Modified Fitzgerald Key color map
+const FITZGERALD_COLOR_MAP = {
+    yellow: '#FFF176',
+    orange: '#FFCC80',
+    blue:   '#90CAF9',
+    green:  '#A5D6A7',
+    pink:   '#F48FB1',
+    white:  '#F5F5F5',
+    none:   null,
+};
+
 // Modal Elements
 let buttonEditorModal = null;
 let helpWizardModal = null;
@@ -359,8 +370,47 @@ function setupEventListeners() {
         }
     });
 
+    // Fitzgerald Color Coding
+    const fitzToggle = document.getElementById('fitzgeraldColorCoding');
+    const fitzAnalyzeBtn = document.getElementById('analyzeFitzgeraldBtn');
+    if (fitzToggle) {
+        fitzToggle.addEventListener('change', () => {
+            const fitzRow = document.getElementById('fitzgeraldAnalyzeRow');
+            if (fitzRow) fitzRow.classList.toggle('hidden', !fitzToggle.checked);
+            if (fitzToggle.checked) runFitzgeraldAnalysis();
+        });
+    }
+    if (fitzAnalyzeBtn) {
+        fitzAnalyzeBtn.addEventListener('click', runFitzgeraldAnalysis);
+    }
+    const autoFitzBtn = document.getElementById('autoFitzBtn');
+    if (autoFitzBtn) {
+        autoFitzBtn.addEventListener('click', async () => {
+            const text = document.getElementById('buttonText')?.value?.trim();
+            if (!text) return;
+            autoFitzBtn.textContent = '...';
+            autoFitzBtn.disabled = true;
+            try {
+                const resp = await window.authenticatedFetch('/api/fitzgerald/analyze-buttons', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ buttons: [{ row: 0, col: 0, text }] })
+                });
+                if (resp.ok) {
+                    const data = await resp.json();
+                    const color = data.results?.[0]?.fitzgeraldColor || 'none';
+                    const radio = document.querySelector(`input[name="fitzgeraldColor"][value="${color}"]`);
+                    if (radio) radio.checked = true;
+                }
+            } finally {
+                autoFitzBtn.textContent = 'Auto-detect';
+                autoFitzBtn.disabled = false;
+            }
+        });
+    }
+
     setupAdminToolbarButtons();
-    
+
 
 function setupAdminToolbarButtons() {
     const switchUserButton = document.getElementById('switch-user-button');
@@ -544,6 +594,15 @@ function _createBtnListRow(btn, allSorted) {
     if (btn.speechPhrase) badges.innerHTML += '<span class="btn-list-badge badge-speech">♪</span>';
     if (badges.innerHTML) row.appendChild(badges);
 
+    // Fitzgerald color dot (shown when page has color coding enabled and button has a color)
+    if (currentPageData && currentPageData.fitzgeraldColorCoding && !btn.LLMQuery && btn.fitzgeraldColor && btn.fitzgeraldColor !== 'none') {
+        const dot = document.createElement('span');
+        dot.className = 'fitz-dot';
+        dot.style.background = FITZGERALD_COLOR_MAP[btn.fitzgeraldColor] || '#fff';
+        dot.title = `Fitzgerald: ${btn.fitzgeraldColor}`;
+        row.insertBefore(dot, label);
+    }
+
     const actions = document.createElement('div');
     actions.className = 'btn-list-actions';
 
@@ -716,9 +775,25 @@ function openButtonEditor(row, col) {
     // Update position info
     document.getElementById('positionInfo').textContent = `Row ${row + 1}, Column ${col + 1}`;
     
+    // Fitzgerald color section: show/hide and set current value
+    const fitzSection = document.getElementById('fitzgeraldColorSection');
+    if (fitzSection) {
+        const hasFitz = currentPageData && currentPageData.fitzgeraldColorCoding && !buttonData.LLMQuery;
+        fitzSection.classList.toggle('hidden', !hasFitz);
+        if (hasFitz) {
+            const color = buttonData.fitzgeraldColor || 'none';
+            const radio = document.querySelector(`input[name="fitzgeraldColor"][value="${color}"]`);
+            if (radio) radio.checked = true;
+            else {
+                const noneRadio = document.querySelector('input[name="fitzgeraldColor"][value="none"]');
+                if (noneRadio) noneRadio.checked = true;
+            }
+        }
+    }
+
     // Update preview
     updateButtonPreview();
-    
+
     // Show modal
     buttonEditorModal.classList.remove('hidden');
 }
@@ -744,6 +819,7 @@ function saveButtonEdit() {
     const targetPage = document.getElementById('targetPage').value.trim();
     const isTemporary = document.getElementById('temporaryNavigation').checked;
     
+    const fitzRadio = document.querySelector('input[name="fitzgeraldColor"]:checked');
     const buttonData = {
         row: currentEditingButton.row,
         col: currentEditingButton.col,
@@ -755,7 +831,8 @@ function saveButtonEdit() {
         LLMQuery: document.getElementById('llmQuery').value.trim(),
         queryType: "options", // Always options
         hidden: document.getElementById('buttonHidden').checked,
-        assigned_image_url: assignedImageUrl || null
+        assigned_image_url: assignedImageUrl || null,
+        fitzgeraldColor: (fitzRadio && currentPageData && currentPageData.fitzgeraldColorCoding) ? (fitzRadio.value || 'none') : (currentEditingButton.fitzgeraldColor || null)
     };
     
     console.log('Saving button data:', buttonData);
@@ -770,8 +847,23 @@ function saveButtonEdit() {
     // Add new button if it has content
     if (buttonData.text || buttonData.LLMQuery || buttonData.targetPage) {
         currentPageData.buttons.push(buttonData);
-        // Keep array in visual (row/col) order so repackButtonPositions stays correct
         currentPageData.buttons.sort((a, b) => a.row !== b.row ? a.row - b.row : a.col - b.col);
+    }
+
+    // Auto-assign Fitzgerald color for new static buttons on color-coded pages
+    if (currentPageData?.fitzgeraldColorCoding && buttonData.text && !buttonData.LLMQuery
+            && (!buttonData.fitzgeraldColor || buttonData.fitzgeraldColor === 'none')) {
+        window.authenticatedFetch('/api/fitzgerald/analyze-buttons', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ buttons: [{ row: buttonData.row, col: buttonData.col, text: buttonData.text }] })
+        }).then(r => r.ok ? r.json() : null).then(data => {
+            const color = data?.results?.[0]?.fitzgeraldColor;
+            if (color && color !== 'none') {
+                const btn = currentPageData.buttons.find(b => b.row === buttonData.row && b.col === buttonData.col);
+                if (btn) { btn.fitzgeraldColor = color; renderButtonGrid(); }
+            }
+        }).catch(() => {});
     }
 
     _anbPlaceholderPos = null; // clear before closeButtonEditor runs its placeholder check
@@ -798,6 +890,39 @@ function clearCurrentButton() {
     // Re-render and close
     renderButtonGrid();
     closeButtonEditor();
+}
+
+async function runFitzgeraldAnalysis() {
+    if (!currentPageData) return;
+    const statusEl = document.getElementById('fitzgeraldAnalyzeStatus');
+    const btn = document.getElementById('analyzeFitzgeraldBtn');
+    const staticButtons = (currentPageData.buttons || []).filter(b => b.text && !b.LLMQuery);
+    if (!staticButtons.length) {
+        if (statusEl) statusEl.textContent = 'No static buttons to analyze.';
+        return;
+    }
+    if (statusEl) statusEl.textContent = 'Analyzing...';
+    if (btn) btn.disabled = true;
+    try {
+        const resp = await window.authenticatedFetch('/api/fitzgerald/analyze-buttons', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ buttons: staticButtons.map(b => ({ row: b.row, col: b.col, text: b.text })) })
+        });
+        if (!resp.ok) throw new Error('Server error');
+        const data = await resp.json();
+        (data.results || []).forEach(r => {
+            const b = currentPageData.buttons.find(x => x.row === r.row && x.col === r.col);
+            if (b) b.fitzgeraldColor = r.fitzgeraldColor;
+        });
+        markAdminDirty(UNSAVED_SCOPE_BUTTON_GRID);
+        renderButtonGrid();
+        if (statusEl) statusEl.textContent = `Done — ${data.results?.length || 0} buttons colored.`;
+    } catch (e) {
+        if (statusEl) statusEl.textContent = 'Analysis failed.';
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 
 function updateButtonPreview() {
@@ -1203,11 +1328,19 @@ function handlePageSelected() {
     if (currentPageData) {
         newPageDisplayNameInput.value = currentPageData.displayName || currentPageData.name;
         document.getElementById('scanPattern').value = currentPageData.scan_pattern || 'column';
+
+        const fitzToggle = document.getElementById('fitzgeraldColorCoding');
+        const fitzRow = document.getElementById('fitzgeraldAnalyzeRow');
+        if (fitzToggle) {
+            fitzToggle.checked = currentPageData.fitzgeraldColorCoding === true;
+            if (fitzRow) fitzRow.classList.toggle('hidden', !fitzToggle.checked);
+        }
+
         initialPageDataString = JSON.stringify(currentPageData);
-        
+
         // Check for buttons outside normal grid bounds
         checkForOutOfBoundsButtons();
-        
+
         renderButtonGrid();
     }
 }
@@ -1403,10 +1536,12 @@ async function updatePage(scope = UNSAVED_SCOPE_PAGE_SETTINGS) {
     // Collect current form data to include any button changes
     collectCurrentFormData();
 
+    const fitzToggle = document.getElementById('fitzgeraldColorCoding');
     const pageData = {
         name: selectedPageName,
         displayName: displayName,
         scan_pattern: document.getElementById('scanPattern').value || 'column',
+        fitzgeraldColorCoding: fitzToggle ? fitzToggle.checked : false,
         buttons: currentPageData ? currentPageData.buttons : [],
         originalName: selectedPageName
     };
