@@ -36143,23 +36143,31 @@ async def bravo_assist_execute(
         vocab_level = llm_settings.get("vocabularyLevel", "functional")
         button_count = min(max(max_options, 10), 100)
 
-        location_prompt = f"""Generate exactly {button_count} short AAC button labels for a location page.
+        location_prompt = f"""Generate exactly {button_count} AAC button labels for a communication board about this location.
 Location: {location_name}
 {f"People present: {people_present}" if people_present else ""}
 {f"Activity: {activity}" if activity else ""}
 Vocabulary level: {vocab_level}
 
-Rules:
-- Each label is 1-5 words, natural to say aloud
-- Include a mix of requests, comments, questions, and conversational phrases relevant to this specific location, people, and activity
-- First person perspective
-- No duplicates
+Include a MIX of all three types — spread them roughly evenly:
+1. SINGLE WORDS or short noun phrases (1-2 words): specific things, people, or places at this location.
+   Examples for Disneyland: "Castle", "Mickey Mouse", "roller coaster", "parade", "churro", "fireworks"
+2. ACTION WORDS or short verb phrases (1-3 words): things to do or request.
+   Examples for Disneyland: "go on ride", "take photo", "eat", "wait", "buy souvenir"
+3. FULL PHRASES or sentences (3-6 words): conversational things the user would actually say.
+   Examples for Disneyland: "I want to go on a ride", "I'm hungry", "Let's watch the parade", "That was so fun!"
 
-Respond with ONLY a JSON array of strings, e.g.: ["I want to go home", "Can we eat now", "That was fun"]"""
+Rules:
+- Natural to say aloud
+- Relevant to the specific location, people, and activity above
+- No duplicates
+- Do NOT force first-person on single words or short nouns — just the concept (e.g. "churro", not "I want a churro")
+
+Respond with ONLY a JSON array of strings, e.g.: ["Castle", "go on ride", "I'm hungry", "Mickey Mouse", "That was amazing!"]"""
 
         raw_buttons = await _generate_gemini_content_with_fallback(
             prompt_text=location_prompt,
-            generation_config={"temperature": 0.7, "max_output_tokens": 1024},
+            generation_config={"temperature": 0.7, "max_output_tokens": 2048},
             account_id=account_id,
             aac_user_id=aac_user_id,
         )
@@ -36184,9 +36192,58 @@ Respond with ONLY a JSON array of strings, e.g.: ["I want to go home", "Can we e
         static_rows = max(0, grid_rows - dynamic_rows)
         max_first_page = static_rows * per_row
 
+        # Classify buttons with Fitzgerald colors via LLM
+        fitz_colors: Dict[str, str] = {}
+        try:
+            numbered_for_fitz = "\n".join(
+                f'{i+1}. id="loc_{i}" text="{label}"'
+                for i, label in enumerate(button_labels[:button_count])
+            )
+            fitz_prompt = f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
+
+Classify each word/phrase into EXACTLY ONE of these color categories:
+- yellow   → pronouns (I, me, you, he, she, it, they, we, my, your, his, her, our, their, mine, etc.)
+- orange   → verbs and action words (go, eat, want, like, do, is, am, are, have, feel, play, make, etc.)
+- green    → describing words: adjectives and adverbs (big, happy, fast, really, more, very, etc.)
+- blue     → nouns: specific people, places, objects, things (mom, school, ball, food, dog, home, etc.)
+- pink     → social words, greetings, expressions, yes/no, please, thank you, feelings-as-exclamations
+- white    → prepositions, articles, conjunctions, fillers (the, a, an, in, on, at, and, but, of, with, etc.)
+- none     → cannot be classified
+
+CRITICAL RULE for multi-word phrases: Classify by the SEMANTICALLY DOMINANT word, not the first word.
+- Skip leading pronouns (I, we, you): "I feel" → orange, "I am happy" → green
+- Skip leading prepositions (to, for, with): "to go" → orange
+- Exception: The single letter "I" alone is always yellow.
+
+Buttons to classify:
+{numbered_for_fitz}
+
+Respond with ONLY a valid JSON array: [{{"id": "<id>", "color": "<color>"}}]"""
+            fitz_raw = await _generate_gemini_content_with_fallback(
+                prompt_text=fitz_prompt,
+                generation_config={"temperature": 0.1},
+                account_id=account_id,
+                aac_user_id=aac_user_id,
+            )
+            fitz_raw = fitz_raw.strip()
+            if fitz_raw.startswith("```"):
+                lines = fitz_raw.split("\n")
+                fitz_raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:]).strip()
+            start_idx = fitz_raw.find('[')
+            if start_idx != -1:
+                import json as _json
+                fitz_results, _ = _json.JSONDecoder().raw_decode(fitz_raw, start_idx)
+                _FITZ_HEX = {'yellow': '#FFF176', 'orange': '#FFCC80', 'green': '#A5D6A7',
+                              'blue': '#90B4E8', 'pink': '#F48FB1', 'white': '#F5F5F5'}
+                for item in fitz_results:
+                    fitz_colors[item.get('id', '')] = _FITZ_HEX.get(item.get('color', ''), '#FFFFFF')
+        except Exception as _fe:
+            logging.warning(f"Bravo Assist fitz color error: {_fe}")
+
         buttons = []
         for i, label in enumerate(button_labels[:button_count]):
             is_overflow = i >= max_first_page
+            bg = fitz_colors.get(f"loc_{i}", '#FFFFFF')
             buttons.append({
                 "id": f"loc_btn_{_uuid2.uuid4().hex[:8]}_{i}",
                 "label": label,
@@ -36196,11 +36253,12 @@ Respond with ONLY a JSON array of strings, e.g.: ["I want to go home", "Can we e
                 "pool_index": i if is_overflow else None,
                 "after_selection": "do_nothing",
                 "action_type": "announce",
-                "background_color": "#FFFFFF",
+                "background_color": bg,
                 "text_color": "#000000",
                 "image_url": None,
                 "target_board_id": None,
                 "hidden": False,
+                "fitzgeraldColor": bg,
             })
 
         llm_prompt = f"Generate words and phrases for AAC communication at {location_name}{' with ' + people_present if people_present else ''}{' while ' + activity if activity else ''}. Focus on vocabulary relevant to this specific context."

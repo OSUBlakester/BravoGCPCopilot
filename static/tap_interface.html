@@ -19396,7 +19396,7 @@ ${getTapLanguageDirective()}
                 .filter(([,v]) => v !== undefined && v !== null && String(v).trim())
                 .map(([k, v]) => `${_BA_PARAM_LABELS[k] || k}: ${v}`)
                 .join('. ');
-            announce(`Here is your requested change. ${opLabel}. ${paramSummary}. Please confirm, change, or cancel.`, "system", false);
+            announce(`Please review your changes and confirm, change, or cancel.`, "system", false);
         }
 
         async function executeBravoAssistOperation() {
@@ -19413,6 +19413,14 @@ ${getTapLanguageDirective()}
                 });
                 if (!execResp.ok) throw new Error(await execResp.text());
                 const result = await execResp.json();
+                const isLocationOp = op.operation_type === 'create_location_page';
+                if (isLocationOp) {
+                    showBravoAssistProcessing('Building your page. This may take a moment...');
+                }
+                // Reload tap boards so the new page is available before announcing done
+                try {
+                    await loadTapBoardStartupSettings();
+                } catch(e) { /* non-fatal */ }
                 hideBravoAssistProcessing();
                 closeBravoAssistModal();
                 await announce(result.message || "Done.", "system", false);
