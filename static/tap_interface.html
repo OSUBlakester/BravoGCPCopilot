@@ -1640,6 +1640,10 @@
     </div>
 
     <!-- Bravo Assist Modal -->
+    <style>
+        @keyframes ba-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .ba-icon-spin { animation: ba-spin 1.2s linear infinite; }
+    </style>
     <div id="bravo-assist-modal" class="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 hidden">
         <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full mx-4 overflow-hidden">
             <div class="bg-gradient-to-r from-orange-500 to-orange-600 px-6 py-4 flex items-center gap-3">
@@ -1652,9 +1656,28 @@
                 </div>
                 <button id="bravo-assist-close" class="ml-auto text-white hover:text-orange-200 text-2xl font-bold leading-none" aria-label="Cancel">&times;</button>
             </div>
-            <div class="p-6">
-                <div id="bravo-assist-command-section">
-                    <p class="text-gray-500 text-sm mb-2">I heard:</p>
+            <div class="p-6 relative pb-10">
+                <!-- Smiley icon in lower-right corner, inside card padding -->
+                <div id="ba-icon-wrap" style="position:absolute;bottom:0.5rem;right:0.75rem;width:82px;height:82px;pointer-events:none;z-index:0;">
+                    <img id="ba-icon" src="/static/images/bravo_assist_icon.png" alt="Bravo Assist"
+                         style="width:100%;height:100%;object-fit:contain;">
+                </div>
+                <!-- PIN entry section -->
+                <div id="bravo-assist-pin-section">
+                    <p class="text-gray-700 font-semibold mb-1 pr-16">What is your PIN?</p>
+                    <p id="bravo-assist-pin-status" class="text-gray-500 text-sm mb-3"></p>
+                    <div id="bravo-assist-pin-dots" class="flex gap-3 justify-center mb-4">
+                        <div class="w-5 h-5 rounded-full border-2 border-gray-400 bg-white" id="ba-pin-dot-0"></div>
+                        <div class="w-5 h-5 rounded-full border-2 border-gray-400 bg-white" id="ba-pin-dot-1"></div>
+                        <div class="w-5 h-5 rounded-full border-2 border-gray-400 bg-white" id="ba-pin-dot-2"></div>
+                        <div class="w-5 h-5 rounded-full border-2 border-gray-400 bg-white" id="ba-pin-dot-3"></div>
+                    </div>
+                    <div class="flex gap-3 mt-2 justify-center">
+                        <button id="bravo-assist-pin-cancel" class="px-4 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 font-medium text-sm"><i class="fas fa-times mr-1"></i>Cancel</button>
+                    </div>
+                </div>
+                <div id="bravo-assist-command-section" class="hidden">
+                    <p class="text-gray-500 text-sm mb-2 pr-16">I heard:</p>
                     <div id="bravo-assist-command-text" class="bg-gray-50 border border-gray-200 rounded-lg p-4 text-gray-800 text-base font-medium min-h-[3rem] italic text-center"></div>
                     <div class="flex gap-3 mt-4 justify-center" id="bravo-assist-command-buttons">
                         <button id="bravo-assist-try-again" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 font-medium text-sm"><i class="fas fa-redo mr-1"></i>Try Again</button>
@@ -1662,25 +1685,25 @@
                     </div>
                 </div>
                 <div id="bravo-assist-question-section" class="hidden">
-                    <p class="text-gray-500 text-sm mb-1">I need a little more info:</p>
+                    <p class="text-gray-500 text-sm mb-1 pr-16">I need a little more info:</p>
                     <p id="bravo-assist-question-text" class="text-gray-800 font-medium text-base mb-3"></p>
                     <div id="bravo-assist-answer-heard" class="bg-orange-50 border border-orange-200 rounded-lg p-3 text-gray-800 text-sm italic min-h-[2.5rem]"></div>
                     <div class="flex gap-3 mt-3 justify-center">
                         <button id="bravo-assist-question-cancel" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 font-medium text-sm"><i class="fas fa-times mr-1"></i>Cancel</button>
                     </div>
                 </div>
-                <!-- Answer readback confirm: "I heard [answer]. Is that correct?" -->
+                <!-- Answer readback confirm -->
                 <div id="bravo-assist-answer-confirm-section" class="hidden">
-                    <p class="text-gray-500 text-sm mb-2">I heard:</p>
+                    <p class="text-gray-500 text-sm mb-2 pr-16">I heard:</p>
                     <div id="bravo-assist-answer-confirm-text" class="bg-gray-50 border border-gray-200 rounded-lg p-4 text-gray-800 text-base font-medium min-h-[3rem] italic text-center"></div>
                     <div class="flex gap-3 mt-4 justify-center">
                         <button id="bravo-assist-answer-try-again" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 font-medium text-sm"><i class="fas fa-redo mr-1"></i>Try Again</button>
                         <button id="bravo-assist-answer-cancel" class="px-4 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 font-medium text-sm"><i class="fas fa-times mr-1"></i>Cancel</button>
                     </div>
                 </div>
-                <!-- Final confirmation: shows all details before executing -->
+                <!-- Final confirmation -->
                 <div id="bravo-assist-final-section" class="hidden">
-                    <p class="text-gray-700 font-semibold mb-3">Please confirm this change:</p>
+                    <p class="text-gray-700 font-semibold mb-3 pr-16">Please review and confirm this change:</p>
                     <div id="bravo-assist-final-details" class="bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm space-y-2 mb-4"></div>
                     <div class="flex gap-3 justify-center">
                         <button id="bravo-assist-final-cancel" class="px-4 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 font-medium text-sm"><i class="fas fa-times mr-1"></i>Cancel</button>
@@ -1689,8 +1712,8 @@
                     </div>
                 </div>
                 <div id="bravo-assist-processing" class="hidden text-center py-4">
-                    <div class="inline-flex items-center gap-2 text-gray-600">
-                        <svg class="animate-spin h-5 w-5 text-orange-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 22 6.477 22 12h-4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                    <div class="inline-flex flex-col items-center gap-3 text-gray-600">
+                        <img src="/static/images/bravo_assist_icon.png" alt="" class="ba-icon-spin" style="width:120px;height:120px;object-fit:contain;">
                         <span id="bravo-assist-processing-text">Working on it...</span>
                     </div>
                 </div>
@@ -18721,10 +18744,10 @@ ${getTapLanguageDirective()}
                         recognition = null;
                     }
                     isSettingUpRecognition = false;
-                    bravoAssistState = 'listening_command';
-                    await announce("Bravo Assist Ready. What kind of change do you want to make?", "system", false);
+                    bravoAssistState = 'pin_entry';
+                    await announce("Starting Bravo Assist. What is your PIN?", "system", false);
                     openBravoAssistModal();
-                    startBravoAssistCommandListening();
+                    startBravoAssistPinListening(0);
                     return;
                 }
 
@@ -18835,12 +18858,12 @@ ${getTapLanguageDirective()}
                 if (bravoAssistState !== 'idle') return;
                 if (transcript.includes('bravo assist')) {
                     console.log('Bravo Assist wake word detected!');
-                    bravoAssistState = 'listening_command';
+                    bravoAssistState = 'pin_entry';
                     try { bravoAssistRecognition.stop(); } catch(e) {}
                     bravoAssistRecognition = null;
-                    await announce("Bravo Assist Ready", "system", false);
+                    await announce("Starting Bravo Assist. What is your PIN?", "system", false);
                     openBravoAssistModal();
-                    startBravoAssistCommandListening();
+                    startBravoAssistPinListening(0);
                 }
             };
 
@@ -18856,13 +18879,116 @@ ${getTapLanguageDirective()}
             const modal = document.getElementById('bravo-assist-modal');
             if (!modal) return;
             modal.classList.remove('hidden');
-            document.getElementById('bravo-assist-command-section').classList.remove('hidden');
+            // Show PIN section first; command section hidden until PIN passes
+            document.getElementById('bravo-assist-pin-section').classList.remove('hidden');
+            document.getElementById('bravo-assist-command-section').classList.add('hidden');
             document.getElementById('bravo-assist-question-section').classList.add('hidden');
             document.getElementById('bravo-assist-answer-confirm-section').classList.add('hidden');
             document.getElementById('bravo-assist-final-section').classList.add('hidden');
             document.getElementById('bravo-assist-processing').classList.add('hidden');
             document.getElementById('bravo-assist-command-text').textContent = '';
-            document.getElementById('bravo-assist-status').textContent = 'Listening for your command...';
+            document.getElementById('bravo-assist-status').textContent = 'Enter your PIN...';
+            document.getElementById('bravo-assist-pin-status').textContent = '';
+            _baPinResetDots();
+            // Ensure corner icon is visible at open
+            const baIconWrapOpen = document.getElementById('ba-icon-wrap');
+            if (baIconWrapOpen) baIconWrapOpen.style.display = '';
+        }
+
+        function _baPinResetDots() {
+            for (let i = 0; i < 4; i++) {
+                const d = document.getElementById(`ba-pin-dot-${i}`);
+                if (d) { d.style.backgroundColor = ''; d.style.borderColor = '#9ca3af'; }
+            }
+        }
+
+        function _baPinFillDots(count) {
+            for (let i = 0; i < 4; i++) {
+                const d = document.getElementById(`ba-pin-dot-${i}`);
+                if (!d) continue;
+                if (i < count) { d.style.backgroundColor = '#f97316'; d.style.borderColor = '#f97316'; }
+                else { d.style.backgroundColor = ''; d.style.borderColor = '#9ca3af'; }
+            }
+        }
+
+        // Convert spoken numbers to digits (e.g. "one two three four" → "1234")
+        function _baSpeechToDigits(text) {
+            const words = { zero:'0', one:'1', two:'2', three:'3', four:'4', five:'5', six:'6', seven:'7', eight:'8', nine:'9' };
+            return text.replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|\d)\b/gi, m => words[m.toLowerCase()] || m)
+                       .replace(/[^0-9]/g, '');
+        }
+
+        let _baPinAttempts = 0;
+
+        async function startBravoAssistPinListening(attempt) {
+            _baPinAttempts = attempt;
+            const statusEl = document.getElementById('bravo-assist-pin-status');
+            if (statusEl) statusEl.textContent = attempt > 0 ? `Incorrect PIN. ${3 - attempt} attempt${3 - attempt === 1 ? '' : 's'} remaining.` : '';
+            _baPinResetDots();
+
+            // Stop any existing main recognition
+            _stopMainRecognitionForBravoAssist();
+
+            await new Promise(r => setTimeout(r, 500));
+            if (!document.getElementById('bravo-assist-modal') ||
+                document.getElementById('bravo-assist-modal').classList.contains('hidden')) return;
+
+            const pinRec = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+            pinRec.continuous = false;
+            pinRec.interimResults = true;
+            pinRec.lang = 'en-US';
+            bravoAssistCommandRecognition = pinRec;
+
+            let processed = false;
+
+            pinRec.onresult = (event) => {
+                const isFinal = event.results[event.results.length - 1].isFinal;
+                const raw = event.results[event.results.length - 1][0].transcript.toLowerCase().trim();
+                const digits = _baSpeechToDigits(raw);
+                _baPinFillDots(Math.min(digits.length, 4));
+                if (!isFinal || digits.length < 1) return;
+                if (processed) return;
+                processed = true;
+                bravoAssistCommandRecognition = null;
+                _handleBaPin(digits, attempt);
+            };
+
+            pinRec.onerror = () => { bravoAssistCommandRecognition = null; };
+            pinRec.onend = () => {
+                if (!processed) {
+                    // Silence timeout — re-prompt
+                    if (document.getElementById('bravo-assist-modal') &&
+                        !document.getElementById('bravo-assist-modal').classList.contains('hidden') &&
+                        bravoAssistState === 'pin_entry') {
+                        setTimeout(() => startBravoAssistPinListening(attempt), 300);
+                    }
+                }
+            };
+
+            try { pinRec.start(); }
+            catch(e) { console.warn('PIN mic failed:', e); }
+        }
+
+        async function _handleBaPin(digits, attempt) {
+            const pinOk = await validatePin(digits);
+            if (pinOk) {
+                _baPinFillDots(4);
+                await announce("Bravo Assist Ready. What kind of change do you want to make?", "system", false);
+                bravoAssistState = 'listening_command';
+                document.getElementById('bravo-assist-pin-section').classList.add('hidden');
+                document.getElementById('bravo-assist-command-section').classList.remove('hidden');
+                document.getElementById('bravo-assist-status').textContent = 'Listening for your command...';
+                startBravoAssistCommandListening();
+            } else {
+                const nextAttempt = attempt + 1;
+                if (nextAttempt >= 3) {
+                    await announce("Bravo Assist cancelled.", "system", false);
+                    closeBravoAssistModal();
+                } else {
+                    await announce("Incorrect PIN. Please try again.", "system", false);
+                    startBravoAssistPinListening(nextAttempt);
+                }
+            }
         }
 
         function closeBravoAssistModal() {
@@ -18873,6 +18999,10 @@ ${getTapLanguageDirective()}
             bravoAssistPendingOperation = null;
             bravoAssistQuestionIndex = 0;
             bravoAssistPendingAnswer = '';
+            _baPinAttempts = 0;
+            // Restore corner icon in case processing hid it
+            const baIconWrapClose = document.getElementById('ba-icon-wrap');
+            if (baIconWrapClose) baIconWrapClose.style.display = '';
             if (bravoAssistCommandRecognition) {
                 try { bravoAssistCommandRecognition.stop(); } catch(e) {}
                 bravoAssistCommandRecognition = null;
@@ -19073,6 +19203,21 @@ ${getTapLanguageDirective()}
                 question: 'What should the new page be called?',
                 inject: (p, answer) => { p.page_name = answer; }
             },
+            add_family_friend_name: {
+                check: p => !p.name || !String(p.name).trim(),
+                question: "What is the person's name?",
+                inject: (p, answer) => { p.name = answer; }
+            },
+            add_family_friend_relationship: {
+                check: p => !p.relationship || !String(p.relationship).trim(),
+                question: 'What is their relationship to the user? For example, mom, friend, teacher, or therapist.',
+                inject: (p, answer) => { p.relationship = answer; }
+            },
+            add_family_friend_about: {
+                check: p => !p.about || !String(p.about).trim(),
+                question: 'Tell me a little about this person — their interests, background, or anything helpful.',
+                inject: (p, answer) => { p.about = answer; }
+            },
             add_button_page: {
                 check: p => !p.page_name || !String(p.page_name).trim(),
                 question: 'Which page should the button be added to?',
@@ -19100,6 +19245,7 @@ ${getTapLanguageDirective()}
                    _BA_VALUE_RULES.create_location_page_activity,
                    _BA_VALUE_RULES.create_location_page_count]
                 : op_type === 'update_narrative' ? [_BA_VALUE_RULES.update_narrative]
+                : op_type === 'add_family_friend' ? [_BA_VALUE_RULES.add_family_friend_name, _BA_VALUE_RULES.add_family_friend_relationship, _BA_VALUE_RULES.add_family_friend_about]
                 : op_type === 'add_diary_entry' ? [_BA_VALUE_RULES.add_diary_entry]
                 : op_type === 'create_page' ? [_BA_VALUE_RULES.create_page]
                 : op_type === 'add_button' ? [_BA_VALUE_RULES.add_button_page, _BA_VALUE_RULES.add_button_text]
@@ -19128,6 +19274,14 @@ ${getTapLanguageDirective()}
                 });
                 if (!resp.ok) throw new Error(await resp.text());
                 const data = await resp.json();
+
+                // If the operation is unknown, announce and exit gracefully
+                if (data.operation_type === 'unknown') {
+                    hideBravoAssistProcessing();
+                    await announceText("I'm sorry, I do not know how to do that yet.", 'system');
+                    closeBravoAssistModal();
+                    return;
+                }
 
                 // All param values are collected via the voice Q&A flow (_BA_VALUE_RULES).
                 // We only use the LLM to identify operation_type — ignoring any extracted params
@@ -19438,11 +19592,17 @@ ${getTapLanguageDirective()}
             document.getElementById('bravo-assist-processing').classList.remove('hidden');
             const textEl = document.getElementById('bravo-assist-processing-text');
             if (textEl) textEl.textContent = msg || 'Working...';
+            // Hide corner icon (spinning one in processing section replaces it)
+            const baIcon = document.getElementById('ba-icon-wrap');
+            if (baIcon) baIcon.style.display = 'none';
         }
 
         function hideBravoAssistProcessing() {
             const el = document.getElementById('bravo-assist-processing');
             if (el) el.classList.add('hidden');
+            // Restore corner icon
+            const baIconWrap = document.getElementById('ba-icon-wrap');
+            if (baIconWrap) baIconWrap.style.display = '';
         }
 
         function listenForBravoAssistAnswer() {
@@ -19906,6 +20066,8 @@ ${getTapLanguageDirective()}
         }
 
         // Bravo Assist modal events
+        const baPinCancel = document.getElementById('bravo-assist-pin-cancel');
+        if (baPinCancel) baPinCancel.addEventListener('click', closeBravoAssistModal);
         const baClose = document.getElementById('bravo-assist-close');
         const baCancel = document.getElementById('bravo-assist-cancel');
         const baTryAgain = document.getElementById('bravo-assist-try-again');

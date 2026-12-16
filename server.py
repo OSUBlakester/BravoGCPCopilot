@@ -36110,11 +36110,25 @@ any value from the "Current user narrative", "Location", "People present", or an
 configuration shown above as the new value to set. The existing configuration is shown for
 context only — to understand what already exists, NOT to supply new values.
 
-STEP 1 — Identify the operation_type from the command.
+STEP 1 — INTERPRET the command and map it to the correct operation_type. The admin may describe
+the operation in many different ways — your job is to understand the intent, NOT repeat the words.
+Supported operations and example phrases that map to them:
+- "update_narrative": update user info, add something about the user, change the user profile, tell you about the user, add a fact
+- "add_family_friend": add a friend, add a family member, add a person, add someone, add mom/dad/sister/brother, new contact
+- "add_diary_entry": add a diary entry, log something, record an event, write in the diary
+- "create_location_page": create a location, add a location, new location page, make a page for home/school/park
+- "create_page": create a new page, add a page, make a page (when NOT about a location)
+- "add_button": add a button, add an option, add a word
+- "update_button": change a button, rename a button, hide a button, update a button
+- "unknown": anything that does NOT clearly match one of the operations above
+
+If the command does not match any supported operation, use operation_type "unknown".
+
 STEP 2 — Extract params for ONLY that operation. The new value MUST be explicitly stated in
 the command. If it is NOT explicitly stated, leave the param empty and go to STEP 3.
 - create_location_page: {{"page_name": "...", "location_name": "...", "people_present": "...", "activity": "...", "max_options": 30}}
 - update_narrative: {{"fact": "..."}}
+- add_family_friend: {{"name": "...", "relationship": "...", "about": "...", "birthday": "MM-DD or empty", "email": "... or empty"}}
 - add_diary_entry: {{"date": "YYYY-MM-DD", "entry": "..."}}
 - create_page: {{"page_name": "...", "description": "...", "button_count": 10}}
 - add_button: {{"page_name": "...", "button_text": "..."}}
@@ -36127,18 +36141,29 @@ STEP 3 — If the value/content is missing from the command, ask for it using EX
 - create_location_page (no activity): "What activity will be taking place?"
 - create_location_page (no max_options): "How many options should be generated for this page?"
 - update_narrative (no new content stated): "What would you like to add to the User Narrative?"
+- add_family_friend (no name): "What is the person's name?"
+- add_family_friend (no relationship): "What is their relationship to the user? For example, mom, friend, teacher, or therapist."
+- add_family_friend (no about): "Tell me a little about this person — their interests, background, or anything helpful."
 - add_diary_entry (no entry text): "What would you like to record in the diary?"
 - create_page (no page name): "What should the new page be called?"
 - add_button (no button text): "What should the button say?"
 - update_button (no new value): "What should the button be changed to?"
 If the value IS explicitly in the command, do NOT ask. Max 1 question at a time.
+For add_family_friend, birthday and email are optional — do NOT ask for them unless the admin volunteers the info.
+
+The "summary" field must be a natural-language restatement of what YOU understood (not a repeat of the command).
+Examples:
+  command "add a friend" → summary "Add a new person to the Family & Friends list"
+  command "I want to update info about the user" → summary "Update the User Narrative"
+  command "remove all the buttons" → summary "I'm sorry, I do not know how to do that yet"
+For operation_type "unknown", always set summary to "I'm sorry, I do not know how to do that yet."
 
 Respond ONLY with valid JSON:
 {{
   "operation_type": "<operation>",
   "params": {{}},
   "clarifying_questions": [],
-  "summary": "<1-sentence plain-language description of what will be done>"
+  "summary": "<natural-language restatement of what will be done>"
 }}"""
 
     raw = await _generate_gemini_content_with_fallback(
@@ -36526,8 +36551,40 @@ Respond with ONLY a JSON array of strings, e.g.: ["I want to go home", "Can we e
         await cache_manager.invalidate_cache(account_id, aac_user_id)
         return {"success": True, "message": f"Button \"{button_text}\" updated on page \"{page_name}\". Done."}
 
+    elif op == "add_family_friend":
+        name = params.get("name", "").strip()
+        relationship = params.get("relationship", "").strip()
+        about = params.get("about", "").strip()
+        birthday = params.get("birthday", "").strip() or None
+        email = params.get("email", "").strip() or None
+        if not name:
+            raise HTTPException(status_code=400, detail="name is required.")
+        if not relationship:
+            raise HTTPException(status_code=400, detail="relationship is required.")
+        # Validate birthday format if provided
+        if birthday:
+            import re as _re_bday
+            if not _re_bday.match(r'^\d{2}-\d{2}$', birthday):
+                birthday = None
+        ff_data = await load_friends_family_from_file(account_id, aac_user_id)
+        entries = ff_data.get("friends_family", [])
+        entries.append({
+            "name": name,
+            "relationship": relationship,
+            "about": about,
+            "birthday": birthday,
+            "email": email,
+        })
+        ff_data["friends_family"] = entries
+        await save_friends_family_to_file(account_id, aac_user_id, ff_data)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"{name} ({relationship}) added to Family & Friends. Done."}
+
+    elif op == "unknown":
+        return {"success": False, "message": "I'm sorry, I do not know how to do that yet."}
+
     else:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {op}")
+        return {"success": False, "message": "I'm sorry, I do not know how to do that yet."}
 
 
 class FitzgeraldAnalyzeRequest(BaseModel):
