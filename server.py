@@ -1889,6 +1889,7 @@ DEFAULT_SETTINGS = {
     "customMoodOptions": None,
     "actionButtonConfig": None,
     "bravoAssistEnabled": False,  # Bravo Assist admin voice command feature
+    "fitzgeraldColorCodingEnabled": False,  # Modified Fitzgerald Key color coding for buttons and menus
 }
 
 
@@ -9084,6 +9085,7 @@ class SettingsModel(BaseModel):
     customMoodOptions: Optional[List[Dict[str, str]]] = Field(None, description="Custom list of mood options (name + emoji). Null means use built-in defaults.")
     actionButtonConfig: Optional[List[Dict[str, Any]]] = Field(None, description="Ordered list of action toolbar buttons with id and enabled flag.")
     bravoAssistEnabled: Optional[bool] = Field(None, description="Enable Bravo Assist admin voice command feature.")
+    fitzgeraldColorCodingEnabled: Optional[bool] = Field(None, description="Enable Modified Fitzgerald Key color coding for all buttons and menus.")
 
 
     @field_validator('wakeWordInterjection', 'wakeWordName', 'CountryCode', mode='before')
@@ -9492,7 +9494,7 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
                                 'hidden': False,
                                 'prompt_category': f'after_{word_key}',
                                 'dynamic_rows': tap_dynamic_rows,
-                                'fitzgeraldColorCoding': True,
+                                'fitzgeraldColorCoding': False,
                                 'llm_prompt': (
                                     f'Generate short words and phrases that commonly follow '
                                     f'"{word}" in everyday AAC communication. '
@@ -9523,13 +9525,12 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
                     buttons = []
                     for idx, word in enumerate(pool):
                         word_key = _pool_key(str(word))
-                        _fitz_hex_init = _get_fitz_hex_for_pool_word(word, bpk)
                         target_id = all_board_by_pool_key.get(word_key)
                         if target_id:
-                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'navigate', fitz_hex=_fitz_hex_init)
+                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'navigate')
                             btn['target_board_id'] = target_id
                         else:
-                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'do_nothing', fitz_hex=_fitz_hex_init)
+                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'do_nothing')
                         buttons.append(btn)
                     board['buttons'] = buttons
 
@@ -24713,12 +24714,14 @@ async def _ensure_static_image_index(mascot: str) -> Dict[str, str]:
 
 
 _FITZ_COLOR_HEX = {
-    'yellow': '#FFF176',
-    'orange': '#FFCC80',
-    'blue':   '#90CAF9',
-    'green':  '#A5D6A7',
-    'pink':   '#F48FB1',
-    'white':  '#F5F5F5',
+    'yellow': '#FFF176',   # Pronouns
+    'green':  '#A5D6A7',   # Verbs / Actions
+    'orange': '#FFCC80',   # Nouns / Objects
+    'blue':   '#90CAF9',   # Adjectives / Descriptors
+    'pink':   '#F8BBD0',   # Social, Greetings, Prepositions
+    'white':  '#F5F5F5',   # Conjunctions, Determiners
+    'purple': '#CE93D8',   # Question words
+    'red':    '#EF5350',   # Emergency, Negation
 }
 
 
@@ -25584,8 +25587,7 @@ async def _assign_images_to_tap_config(
             _bpk = _pool_key(str(board.get('prompt_category') or '')) or _pool_key(str(board.get('label') or ''))
             new_buttons = []
             for idx, word in enumerate(pool):
-                fitz_hex = _get_fitz_hex_for_pool_word(word, _bpk)
-                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action, fitz_hex=fitz_hex)
+                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action)
                 ex = existing_by_label.get(str(word).strip().lower()) or existing_by_pool_idx.get(idx)
                 if ex:
                     for preserve in ('image_url', 'custom_audio_file', 'text_color',
@@ -27518,7 +27520,7 @@ def ensure_tap_boards_structure(
                     'default_columns': 12,
                     'max_rows': 7,
                     'buttons': _convert_children_to_board_buttons(button_node.get('children')),
-                    'fitzgeraldColorCoding': True,
+                    'fitzgeraldColorCoding': False,
                 }
                 derived_boards.append(board)
 
@@ -27711,7 +27713,7 @@ def ensure_tap_boards_structure(
                 'default_columns': DEFAULT_COLUMNS,
                 'max_rows': 7,
                 'buttons': [],
-                'fitzgeraldColorCoding': True,
+                'fitzgeraldColorCoding': False,
             })
             merged_board_ids.add(home_board_id)
 
@@ -28691,49 +28693,82 @@ def normalize_compose_tap_config(config_data: Optional[Dict]) -> Tuple[Optional[
 
 # Fitzgerald Key colors applied to menu navigation buttons by prompt_category for new users
 _FITZGERALD_MENU_COLORS: Dict[str, str] = {
-    # Social / Greetings → pink
-    'greetings': '#F48FB1', 'respond': '#F48FB1',
-    # Actions / Verbs → orange
-    'actions': '#FFCC80', 'help': '#FFCC80',
-    # Descriptors / Adjectives → green
-    'describe': '#A5D6A7', 'rating': '#A5D6A7', 'emotions': '#A5D6A7',
-    'touch': '#A5D6A7', 'sight': '#A5D6A7', 'taste': '#A5D6A7',
-    'color': '#A5D6A7', 'size': '#A5D6A7', 'shape': '#A5D6A7',
-    'age': '#A5D6A7', 'smell': '#A5D6A7', 'character': '#A5D6A7',
-    'temperature': '#A5D6A7', 'sound': '#A5D6A7', 'weather': '#A5D6A7',
-    # Function words → white
-    'questions': '#F5F5F5', 'numbers': '#F5F5F5', 'dates_and_times': '#F5F5F5',
-    # Nouns / People / Places / Things → blue
-    'people': '#90CAF9', 'places': '#90CAF9', 'things': '#90CAF9',
-    'around_the_house': '#90CAF9', 'clothes': '#90CAF9', 'technology': '#90CAF9',
-    'body_parts': '#90CAF9', 'health': '#90CAF9', 'hygiene': '#90CAF9',
-    'school_and_work': '#90CAF9', 'outside': '#90CAF9',
-    'toys_and_games': '#90CAF9', 'sports_and_hobbies': '#90CAF9',
-    'tools_and_hardware': '#90CAF9', 'vehicles_and_transportation': '#90CAF9',
-    'money_and_shopping': '#90CAF9', 'general_things': '#90CAF9',
-    'science': '#90CAF9', 'imaginary': '#90CAF9',
-    'food': '#90CAF9', 'food_breakfast': '#90CAF9', 'food_lunch_dinner': '#90CAF9',
-    'food_desserts': '#90CAF9', 'food_fruits_veggies': '#90CAF9', 'food_snacks': '#90CAF9',
-    'food_restaurant': '#90CAF9', 'food_restaurant_american': '#90CAF9',
-    'food_restaurant_chickfila': '#90CAF9', 'food_restaurant_chinese': '#90CAF9',
-    'food_restaurant_italian': '#90CAF9', 'food_restaurant_japanese': '#90CAF9',
-    'food_restaurant_mcdonalds': '#90CAF9', 'food_restaurant_mexican': '#90CAF9',
-    'food_restaurant_pizza': '#90CAF9', 'food_restaurant_subway': '#90CAF9',
-    'food_restaurant_tacobell': '#90CAF9',
-    'drink': '#90CAF9', 'drink_cold': '#90CAF9', 'drink_hot': '#90CAF9',
-    'animals': '#90CAF9', 'birds': '#90CAF9', 'fish': '#90CAF9',
-    'insects': '#90CAF9', 'reptiles': '#90CAF9', 'dinosaurs': '#90CAF9',
-    'wild_animals': '#90CAF9', 'pets': '#90CAF9',
-    'music': '#90CAF9', 'movies': '#90CAF9', 'books': '#90CAF9', 'tv_shows': '#90CAF9',
+    # Social / Greetings / Prepositions / Other Words → pink
+    'greetings': '#F8BBD0', 'respond': '#F8BBD0', 'generic_greetings': '#F8BBD0',
+    'other_words': '#F8BBD0',
+    # Emergency / Safety / Negation → red
+    'help': '#EF5350', 'emergency': '#EF5350', 'need_assistance': '#EF5350',
+    # Question words → purple
+    'questions': '#CE93D8', 'ask': '#CE93D8',
+    # Verbs / Actions → green
+    'actions': '#A5D6A7', 'hygiene': '#A5D6A7',
+    # Descriptors / Adjectives → blue
+    'describe': '#90CAF9', 'rating': '#90CAF9', 'emotions': '#90CAF9',
+    'touch': '#90CAF9', 'sight': '#90CAF9', 'taste': '#90CAF9',
+    'color': '#90CAF9', 'size': '#90CAF9', 'shape': '#90CAF9',
+    'age': '#90CAF9', 'smell': '#90CAF9', 'character': '#90CAF9',
+    'temperature': '#90CAF9', 'sound': '#90CAF9', 'weather': '#90CAF9',
+    'about_me': '#90CAF9', 'comfort': '#90CAF9', 'feelings': '#90CAF9',
+    # Conjunctions / Numbers / Time → white
+    'numbers': '#F5F5F5', 'dates_and_times': '#F5F5F5',
+    # Nouns / People / Places / Things → orange
+    'people': '#FFCC80', 'places': '#FFCC80', 'things': '#FFCC80',
+    'around_the_house': '#FFCC80', 'clothes': '#FFCC80', 'technology': '#FFCC80',
+    'body_parts': '#FFCC80', 'health': '#FFCC80',
+    'school_and_work': '#FFCC80', 'outside': '#FFCC80',
+    'toys_and_games': '#FFCC80', 'sports_and_hobbies': '#FFCC80',
+    'tools_and_hardware': '#FFCC80', 'vehicles_and_transportation': '#FFCC80',
+    'money_and_shopping': '#FFCC80', 'general_things': '#FFCC80',
+    'science': '#FFCC80', 'imaginary': '#FFCC80',
+    'food': '#FFCC80', 'food_and_drink': '#FFCC80',
+    'food_breakfast': '#FFCC80', 'food_lunch_dinner': '#FFCC80',
+    'food_desserts': '#FFCC80', 'food_fruits_veggies': '#FFCC80', 'food_snacks': '#FFCC80',
+    'food_restaurant': '#FFCC80', 'food_restaurant_american': '#FFCC80',
+    'food_restaurant_chickfila': '#FFCC80', 'food_restaurant_chinese': '#FFCC80',
+    'food_restaurant_italian': '#FFCC80', 'food_restaurant_japanese': '#FFCC80',
+    'food_restaurant_mcdonalds': '#FFCC80', 'food_restaurant_mexican': '#FFCC80',
+    'food_restaurant_pizza': '#FFCC80', 'food_restaurant_subway': '#FFCC80',
+    'food_restaurant_tacobell': '#FFCC80',
+    'drink': '#FFCC80', 'drink_cold': '#FFCC80', 'drink_hot': '#FFCC80',
+    'animals': '#FFCC80', 'birds': '#FFCC80', 'fish': '#FFCC80',
+    'insects': '#FFCC80', 'reptiles': '#FFCC80', 'dinosaurs': '#FFCC80',
+    'wild_animals': '#FFCC80', 'pets': '#FFCC80',
+    'music': '#FFCC80', 'movies': '#FFCC80', 'books': '#FFCC80', 'tv_shows': '#FFCC80',
+    'entertainment': '#FFCC80', 'interests': '#FFCC80',
+    'family': '#FFCC80', 'in_the_room': '#FFCC80', 'personal_info': '#FFCC80',
+}
+
+_FITZGERALD_MENU_LABEL_OVERRIDES: Dict[str, str] = {
+    'greetings': '#F8BBD0', 'respond': '#F8BBD0', 'social': '#F8BBD0',
+    'other words': '#F8BBD0', 'other_words': '#F8BBD0',
+    'help': '#EF5350', 'emergency': '#EF5350',
+    'questions': '#CE93D8',
+    'actions': '#A5D6A7', 'hygiene': '#A5D6A7',
+    'describe': '#90CAF9', 'emotions': '#90CAF9', 'feelings': '#90CAF9', 'weather': '#90CAF9',
+    'numbers': '#F5F5F5', 'dates and times': '#F5F5F5', 'spell': '#F5F5F5',
+    'people': '#FFCC80', 'places': '#FFCC80', 'things': '#FFCC80',
+    'food': '#FFCC80', 'drink': '#FFCC80', 'animals': '#FFCC80',
+    'entertainment': '#FFCC80', 'games': '#FFCC80',
+    'around the house': '#FFCC80', 'clothes': '#FFCC80', 'technology': '#FFCC80',
+    'body parts': '#FFCC80', 'health': '#FFCC80', 'school and work': '#FFCC80',
+    'outside': '#FFCC80', 'toys and games': '#FFCC80', 'sports and hobbies': '#FFCC80',
+    'tools and hardware': '#FFCC80', 'vehicles and transportation': '#FFCC80',
+    'money and shopping': '#FFCC80', 'science': '#FFCC80', 'imaginary': '#FFCC80',
+    'movies': '#FFCC80', 'tv shows': '#FFCC80', 'music': '#FFCC80', 'books': '#FFCC80',
+    'pets': '#FFCC80', 'birds': '#FFCC80', 'fish': '#FFCC80', 'insects': '#FFCC80',
+    'reptiles': '#FFCC80', 'dinosaurs': '#FFCC80', 'wild animals': '#FFCC80',
 }
 
 def _apply_fitzgerald_menu_colors(buttons: List[Dict]) -> None:
-    """Recursively apply Fitzgerald background colors to menu buttons by prompt_category."""
+    """Recursively apply Fitzgerald background colors to menu buttons by prompt_category or label."""
     for btn in buttons or []:
         if not isinstance(btn, dict):
             continue
         cat = str(btn.get('prompt_category') or '').strip().lower()
         color = _FITZGERALD_MENU_COLORS.get(cat)
+        if not color:
+            label = str(btn.get('label') or '').strip().lower()
+            color = _FITZGERALD_MENU_LABEL_OVERRIDES.get(label)
         if color:
             btn['background_color'] = color
         _apply_fitzgerald_menu_colors(btn.get('children') or [])
@@ -28893,7 +28928,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28912,7 +28947,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28931,7 +28966,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28950,7 +28985,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28969,7 +29004,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28988,7 +29023,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29007,7 +29042,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29026,7 +29061,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29045,7 +29080,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29064,7 +29099,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29083,7 +29118,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29102,7 +29137,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29121,7 +29156,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29140,7 +29175,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29159,7 +29194,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29178,7 +29213,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 }
             ],
@@ -29236,7 +29271,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29255,7 +29290,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29274,7 +29309,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29293,7 +29328,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29312,7 +29347,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29331,7 +29366,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29350,7 +29385,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29369,7 +29404,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29388,7 +29423,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29407,7 +29442,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29426,7 +29461,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29445,7 +29480,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29464,7 +29499,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 }
             ],
@@ -29503,7 +29538,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29522,7 +29557,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29541,7 +29576,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29560,7 +29595,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29579,7 +29614,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29597,7 +29632,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "image_url": None,
                     "prompt_examples": None,
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None,
                     "children": [
                         {
@@ -29607,7 +29642,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_mcdonalds", "speech_text": None,
                             "static_options": None, "label": "McDonald's", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29616,7 +29651,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_chickfila", "speech_text": None,
                             "static_options": None, "label": "Chick-fil-A", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29625,7 +29660,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_tacobell", "speech_text": None,
                             "static_options": None, "label": "Taco Bell", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29634,7 +29669,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_subway", "speech_text": None,
                             "static_options": None, "label": "Subway", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29643,7 +29678,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_pizza", "speech_text": None,
                             "static_options": None, "label": "Pizza", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29652,7 +29687,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_italian", "speech_text": None,
                             "static_options": None, "label": "Italian", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29661,7 +29696,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_chinese", "speech_text": None,
                             "static_options": None, "label": "Chinese", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29670,7 +29705,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_mexican", "speech_text": None,
                             "static_options": None, "label": "Mexican", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29679,7 +29714,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_japanese", "speech_text": None,
                             "static_options": None, "label": "Japanese", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29688,7 +29723,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_american", "speech_text": None,
                             "static_options": None, "label": "American", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         }
                     ]
                 }
@@ -29728,7 +29763,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29747,7 +29782,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
             ],
@@ -29843,7 +29878,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29862,7 +29897,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29881,7 +29916,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29900,7 +29935,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29919,7 +29954,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29938,7 +29973,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29957,7 +29992,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 }
             ],
@@ -29996,7 +30031,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -30015,7 +30050,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -30034,7 +30069,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -30053,12 +30088,31 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 }
             ],
             "prompt_topic": None,
             "background_color": "#ffffff"
+        },
+        {
+            "text_color": "#000000",
+            "special_function": None,
+            "custom_audio_file": None,
+            "words_prompt": None,
+            "id": "other_words_btn",
+            "prompt_exclusions": None,
+            "speech_text": None,
+            "prompt_category": "other_words",
+            "llm_prompt": None,
+            "static_options": None,
+            "label": "Other Words",
+            "image_url": None,
+            "prompt_examples": None,
+            "children": [],
+            "hidden": False,
+            "prompt_topic": None,
+            "background_color": "#FFFFFF"
         },
         {
             "text_color": "#000000",
@@ -30077,7 +30131,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
             "hidden": False,
             "children": [],
             "prompt_topic": None,
-            "background_color": "#90CAF9"
+            "background_color": "#FFFFFF"
         },
         {
             "text_color": "#000000",
@@ -30096,7 +30150,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
             "hidden": False,
             "children": [],
             "prompt_topic": None,
-            "background_color": "#ffffff"
+            "background_color": "#FFFFFF"
         },
         {
             "text_color": "#000000",
@@ -30115,7 +30169,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
             "hidden": False,
             "children": [],
             "prompt_topic": None,
-            "background_color": "#ffffff"
+            "background_color": "#FFFFFF"
         }
     ],
     "name": "My Navigation"
@@ -30124,9 +30178,6 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
     # Add timestamps
     config['created_at'] = datetime.now().isoformat()
     config['updated_at'] = datetime.now().isoformat()
-
-    # Apply Fitzgerald Key colors to menu navigation buttons by communication category
-    _apply_fitzgerald_menu_colors(config.get('buttons') or [])
 
     config, _ = normalize_compose_tap_config(config)
     config, _ = ensure_tap_boards_structure(config, use_hybrid_pages=use_hybrid_pages)
@@ -30196,6 +30247,11 @@ async def get_tap_interface_config(
         config_response = dict(config_data)
         config_response['buttons'] = compose_legacy_buttons_from_boards_menu(config_data)
         config_response['bravoAssistEnabled'] = bool(settings.get('bravoAssistEnabled', False))
+        fitzgerald_enabled = bool(settings.get('fitzgeraldColorCodingEnabled', False))
+        config_response['fitzgeraldColorCodingEnabled'] = fitzgerald_enabled
+        # Apply Fitzgerald colors to boards_menu only when the global setting is on.
+        if fitzgerald_enabled:
+            _apply_fitzgerald_menu_colors(config_response.get('boards_menu') or [])
         _rewrite_image_urls(config_response)
         return JSONResponse(content=config_response)
     except Exception as e:
@@ -30510,12 +30566,13 @@ async def list_tap_boards(
 
         # Backfill pool buttons for any static boards that are missing them.
         # This auto-repairs boards created before the pool-assignment feature.
-        tap_words_rows   = int(settings.get('tapWordsRows',   4) or 4)
-        grid_cols        = int(settings.get('gridColumns',    6) or 6)
-        tap_dynamic_rows = int(settings.get('tapDynamicRows', 0) or 0)
-        static_rows      = max(0, tap_words_rows - tap_dynamic_rows)
-        default_action   = 'use_ai' if settings.get('useBravoBuild') else (str(settings.get('defaultButtonAction') or 'do_nothing').strip() or 'do_nothing')
-        pool_backfilled  = False
+        tap_words_rows        = int(settings.get('tapWordsRows',   4) or 4)
+        grid_cols             = int(settings.get('gridColumns',    6) or 6)
+        tap_dynamic_rows      = int(settings.get('tapDynamicRows', 0) or 0)
+        static_rows           = max(0, tap_words_rows - tap_dynamic_rows)
+        default_action        = 'use_ai' if settings.get('useBravoBuild') else (str(settings.get('defaultButtonAction') or 'do_nothing').strip() or 'do_nothing')
+        _fitz_enabled_backfill = bool(settings.get('fitzgeraldColorCodingEnabled', False))
+        pool_backfilled       = False
         for board in (config_data.get('boards') or []):
             if not isinstance(board, dict) or board.get('board_type') != 'static':
                 continue
@@ -30526,10 +30583,7 @@ async def list_tap_boards(
                 pool = CATEGORY_STATIC_POOLS.get(_pool_key(str(board.get('label') or '')), [])
             if not pool:
                 continue
-            # Any board with pool content gets fitzgeraldColorCoding automatically
-            if not board.get('fitzgeraldColorCoding'):
-                board['fitzgeraldColorCoding'] = True
-                pool_backfilled = True
+            pool_backfilled = True
             max_on_page = static_rows * grid_cols
             # Skip if the board has any manually placed custom buttons (no pool_index, but has
             # row/col assigned). This means the admin has customized the board and we must not
@@ -30562,7 +30616,7 @@ async def list_tap_boards(
             _bpk2 = _pool_key(str(board.get('prompt_category') or '')) or _pool_key(str(board.get('label') or ''))
             new_buttons = []
             for idx, word in enumerate(pool):
-                fitz_hex = _get_fitz_hex_for_pool_word(word, _bpk2)
+                fitz_hex = _get_fitz_hex_for_pool_word(word, _bpk2) if _fitz_enabled_backfill else None
                 btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action, fitz_hex=fitz_hex)
                 existing = existing_by_pool_idx.get(idx)
                 if existing:
@@ -36201,19 +36255,22 @@ Respond with ONLY a JSON array of strings, e.g.: ["Castle", "go on ride", "I'm h
             )
             fitz_prompt = f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
 
-Classify each word/phrase into EXACTLY ONE of these color categories:
+Classify each word/phrase into EXACTLY ONE of these color categories (Modified Fitzgerald Key):
 - yellow   → pronouns (I, me, you, he, she, it, they, we, my, your, his, her, our, their, mine, etc.)
-- orange   → verbs and action words (go, eat, want, like, do, is, am, are, have, feel, play, make, etc.)
-- green    → describing words: adjectives and adverbs (big, happy, fast, really, more, very, etc.)
-- blue     → nouns: specific people, places, objects, things (mom, school, ball, food, dog, home, etc.)
-- pink     → social words, greetings, expressions, yes/no, please, thank you, feelings-as-exclamations
-- white    → prepositions, articles, conjunctions, fillers (the, a, an, in, on, at, and, but, of, with, etc.)
+- green    → verbs and action words (go, eat, want, like, do, is, am, are, have, feel, play, make, etc.)
+- orange   → nouns: specific people, places, objects, things (mom, school, ball, food, dog, home, pill, bandage, etc.)
+- blue     → adjectives and descriptors (big, happy, fast, good, hot, cold, sad, tired, hungry, etc.)
+- pink     → social words, greetings, expressions, prepositions (please, thank you, hello, in, on, at, with, to, for, etc.)
+- white    → conjunctions and determiners (and, but, or, because, the, a, an, this, that, some, etc.)
+- purple   → question words (what, where, who, when, why, how, which, whose, etc.)
+- red      → emergency words, negation, important safety (no, not, stop, danger, help!, call 911, don't, never, emergency, fire, can't breathe, etc.)
 - none     → cannot be classified
 
 CRITICAL RULE for multi-word phrases: Classify by the SEMANTICALLY DOMINANT word, not the first word.
-- Skip leading pronouns (I, we, you): "I feel" → orange, "I am happy" → green
-- Skip leading prepositions (to, for, with): "to go" → orange
+- Skip leading pronouns (I, we, you): "I feel" → green (feel=verb), "I am happy" → blue (happy=adjective)
+- Skip leading prepositions (to, for, with): "to go" → green (go=verb)
 - Exception: The single letter "I" alone is always yellow.
+- Medical supplies/equipment are always orange (nouns): pill, bandage, ice pack, thermometer, inhaler, etc.
 
 Buttons to classify:
 {numbered_for_fitz}
@@ -36233,8 +36290,9 @@ Respond with ONLY a valid JSON array: [{{"id": "<id>", "color": "<color>"}}]"""
             if start_idx != -1:
                 import json as _json
                 fitz_results, _ = _json.JSONDecoder().raw_decode(fitz_raw, start_idx)
-                _FITZ_HEX = {'yellow': '#FFF176', 'orange': '#FFCC80', 'green': '#A5D6A7',
-                              'blue': '#90B4E8', 'pink': '#F48FB1', 'white': '#F5F5F5'}
+                _FITZ_HEX = {'yellow': '#FFF176', 'green': '#A5D6A7', 'orange': '#FFCC80',
+                              'blue': '#90CAF9', 'pink': '#F8BBD0', 'white': '#F5F5F5',
+                              'purple': '#CE93D8', 'red': '#EF5350'}
                 for item in fitz_results:
                     fitz_colors[item.get('id', '')] = _FITZ_HEX.get(item.get('color', ''), '#FFFFFF')
         except Exception as _fe:
@@ -36269,7 +36327,7 @@ Respond with ONLY a valid JSON array: [{{"id": "<id>", "color": "<color>"}}]"""
             "hidden": False,
             "llm_prompt": llm_prompt,
             "prompt_topic": page_name,
-            "fitzgeraldColorCoding": True,
+            "fitzgeraldColorCoding": False,
             "dynamic_rows": 1,
             "buttons": buttons,
             "location_name": location_name,
@@ -36478,7 +36536,34 @@ class FitzgeraldAnalyzeRequest(BaseModel):
 class FitzgeraldMenuRequest(BaseModel):
     items: List[Dict]  # [{id, label}] — menu/board navigation items
 
-FITZGERALD_VALID_COLORS = {"yellow", "orange", "green", "blue", "pink", "white", "none"}
+FITZGERALD_VALID_COLORS = {"yellow", "green", "orange", "blue", "pink", "white", "purple", "red", "none"}
+
+def _build_fitzgerald_classify_prompt(numbered_labels: str) -> str:
+    return f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
+
+Classify each word/phrase into EXACTLY ONE of these color categories:
+- yellow   → pronouns (I, me, you, he, she, they, my, your, etc.)
+- green    → verbs and action words (go, eat, want, like, feel, play, do, etc.)
+- orange   → nouns: people, places, objects, things (mom, school, food, ball, pill, bandage, etc.)
+- blue     → adjectives and descriptors (big, happy, hot, cold, sad, tired, hungry, sick, etc.)
+- pink     → social words, greetings, and prepositions (please, thank you, hello, in, on, at, with, etc.)
+- white    → conjunctions and determiners (and, but, or, the, a, this, some, etc.)
+- purple   → question words (what, where, who, when, why, how, etc.)
+- red      → emergency, negation, safety (no, not, stop, danger, help!, call 911, don't, etc.)
+- none     → cannot be classified
+
+CRITICAL: For multi-word phrases classify by the SEMANTICALLY DOMINANT word, skipping leading pronouns/prepositions/articles.
+
+Words to classify:
+{numbered_labels}
+
+Respond with ONLY a valid JSON array in the SAME ORDER, no extra text:
+[{{"label": "<label>", "fitzgeraldColor": "<color>"}}]"""
+
+
+def _get_fitz_hex(color_name: str) -> str:
+    return _FITZ_COLOR_HEX.get(color_name, '#FFFFFF')
+
 
 @app.post("/api/fitzgerald/analyze-buttons")
 async def fitzgerald_analyze_buttons(
@@ -36499,21 +36584,25 @@ async def fitzgerald_analyze_buttons(
 
     prompt = f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
 
-Classify each word/phrase into EXACTLY ONE of these color categories:
+Classify each word/phrase into EXACTLY ONE of these color categories (Modified Fitzgerald Key):
 - yellow   → pronouns (I, me, you, he, she, it, they, we, my, your, his, her, our, their, mine, etc.)
-- orange   → verbs and action words (go, eat, want, like, do, is, am, are, have, feel, play, make, etc.)
-- green    → describing words: adjectives and adverbs (big, happy, fast, really, more, very, etc.)
-- blue     → nouns: specific people, places, objects, things (mom, school, ball, food, dog, home, etc.)
-- pink     → social words, greetings, expressions, yes/no, please, thank you, feelings-as-exclamations
-- white    → prepositions, articles, conjunctions, fillers (the, a, an, in, on, at, and, but, of, with, etc.)
+- green    → verbs and action words (go, eat, want, like, do, is, am, are, have, feel, play, make, etc.)
+- orange   → nouns: specific people, places, objects, things (mom, school, pill, bandage, ice pack, ambulance, food, ball, etc.)
+- blue     → adjectives and descriptors (big, happy, fast, good, hot, cold, sad, tired, hungry, sick, etc.)
+- pink     → social words, greetings, expressions, and prepositions (please, thank you, hello, in, on, at, with, to, for, etc.)
+- white    → conjunctions and determiners (and, but, or, because, the, a, an, this, that, some, etc.)
+- purple   → question words (what, where, who, when, why, how, which, whose, etc.)
+- red      → emergency words, negation, important safety (no, not, stop, danger, help!, call 911, don't, never, emergency, fire, can't breathe, choke, seizure, bleeding, etc.)
 - none     → cannot be classified or is a proper navigation label
 
 CRITICAL RULE for multi-word phrases: Classify by the SEMANTICALLY DOMINANT word, not the first word.
-- Skip leading pronouns (I, we, you, he, she, they): "I feel" → orange (feel), "I am happy" → green (happy), "we can go" → orange (go)
-- Skip leading prepositions (to, for, with, at, in): "to go" → orange (go), "to the store" → blue (store)
-- Skip leading articles and fillers: "the ball" → blue (ball)
-- Apply this recursively: "I want to eat" → orange (eat is the core action)
+- Skip leading pronouns (I, we, you, he, she, they): "I feel" → green (feel=verb), "I am happy" → blue (happy=adjective), "we can go" → green (go=verb)
+- Skip leading prepositions (to, for, with, at, in): "to go" → green (go=verb), "to the store" → orange (store=noun)
+- Skip leading articles and fillers: "the ball" → orange (ball=noun)
+- Apply this recursively: "I want to eat" → green (eat is the core action)
 - Exception: The single letter "I" alone is always yellow (it is a pure pronoun, not a phrase).
+- Medical supplies/equipment are always orange (nouns): pill, bandage, ice pack, thermometer, inhaler, wheelchair, etc.
+- Emergency actions are red: "call 911", "not breathing", "get help", "fire", "danger", "bleeding", etc.
 
 Buttons to classify:
 {numbered}
@@ -36563,29 +36652,110 @@ async def fitzgerald_analyze_menu_items(
     if not items:
         return {"results": []}
 
-    numbered = "\n".join(
-        f'{i+1}. id="{item.get("id","")}" label="{item["label"]}"'
-        for i, item in enumerate(items)
-    )
+    # Hardcoded overrides for common AAC menu labels — board content, not label grammar
+    _MENU_LABEL_OVERRIDES = {
+        # green = verb/action boards
+        'actions': 'green', 'action': 'green', 'verbs': 'green', 'verb': 'green',
+        'activities': 'green', 'do': 'green', 'go': 'green',
+        # orange = noun boards (people / places / things)
+        'people': 'orange', 'person': 'orange', 'places': 'orange', 'place': 'orange',
+        'food': 'orange', 'foods': 'orange', 'drink': 'orange', 'drinks': 'orange',
+        'things': 'orange', 'objects': 'orange', 'animals': 'orange',
+        'body parts': 'orange', 'body': 'orange', 'clothes': 'orange', 'clothing': 'orange',
+        'school': 'orange', 'home': 'orange', 'toys': 'orange', 'games': 'orange',
+        'sports': 'orange', 'music': 'orange', 'movies': 'orange', 'tv': 'orange',
+        'family': 'orange', 'friends': 'orange',
+        # blue = descriptor/feeling boards
+        'feelings': 'blue', 'feeling': 'blue', 'emotions': 'blue', 'emotion': 'blue',
+        'describe': 'blue', 'descriptions': 'blue', 'adjectives': 'blue',
+        # yellow = pronoun boards
+        'me': 'yellow', 'i': 'yellow', 'pronouns': 'yellow', 'myself': 'yellow',
+        # pink = social/greeting boards
+        'greetings': 'pink', 'greeting': 'pink', 'social': 'pink',
+        'politeness': 'pink', 'conversation': 'pink',
+        # purple = question boards
+        'questions': 'purple', 'question words': 'purple',
+        # red = emergency boards
+        'emergency': 'red', 'safety': 'red', 'help': 'red',
+        # none = navigation/mixed boards
+        'more': 'none', 'all': 'none', 'menu': 'none', 'back': 'none',
+        'location': 'none', 'locations': 'none',
+    }
 
-    prompt = f"""You are classifying AAC communication board categories using the Modified Fitzgerald Key.
+    results_override = {}
+    items_for_llm = []
+    for item in items:
+        label_key = item["label"].strip().lower()
+        if label_key in _MENU_LABEL_OVERRIDES:
+            results_override[item.get("id", "")] = _MENU_LABEL_OVERRIDES[label_key]
+        else:
+            items_for_llm.append(item)
 
-For each board, classify it by the PRIMARY TYPE OF COMMUNICATION it facilitates — not by the grammar of the label word itself.
+    llm_results = []
+    if items_for_llm:
+        numbered = "\n".join(
+            f'{i+1}. id="{item.get("id","")}" label="{item["label"]}"'
+            for i, item in enumerate(items_for_llm)
+        )
+
+        prompt = f"""You are classifying AAC communication board categories using the Modified Fitzgerald Key.
+
+CRITICAL: Classify by what CONTENT the board contains — NOT the grammar of the label word.
+Example: "Actions" is a noun word but contains VERBS → green. "People" is a noun about persons → orange.
 
 Color categories:
-- yellow   → pronoun boards (Me, I, Pronouns, Self, etc.)
-- orange   → action/verb boards (Actions, Verbs, Do, Activities, Go, Want, Need, etc.)
-- green    → descriptor/feeling/attribute boards (Feelings, Emotions, Adjectives, Descriptions, Big/Small, Colors, etc.)
-- blue     → person/place/object/noun boards (People, Places, Food, Things, Animals, Body Parts, School, Home, etc.)
-- pink     → social/greeting/interaction boards (Greetings, Social, Yes/No, Politeness, Hello, Conversation, etc.)
-- white    → function word boards (Prepositions, Question Words, Numbers, Letters, Time, etc.)
-- none     → general/mixed/home/navigation boards that span multiple categories (Home, More, All, Menu, etc.)
+- yellow  → boards whose content is pronouns (Me, I, Myself, Pronouns)
+- green   → boards whose content is VERBS or ACTIONS (even if the label word is a noun like "Actions", "Activities")
+- orange  → boards whose content is NOUNS: people, places, food, objects, animals, body parts
+- blue    → boards whose content is DESCRIPTORS: feelings, emotions, adjectives, colors, sizes
+- pink    → boards whose content is SOCIAL: greetings, politeness, yes/no responses, prepositions
+- white   → boards whose content is CONJUNCTIONS, numbers, time, letters
+- purple  → boards whose content is QUESTION WORDS (what, where, who, why, how)
+- red     → boards whose content is EMERGENCY, safety, negation, stop
+- none    → general/mixed/home/navigation boards (Home, More, All, Back, Location)
 
 Boards to classify:
 {numbered}
 
 Respond with ONLY a valid JSON array, one entry per board in the SAME ORDER, no extra text:
 [{{"id": "<id>", "fitzgeraldColor": "<color>"}}]"""
+
+        try:
+            logging.info(f"Fitzgerald menu analyze LLM: {len(items_for_llm)} items for {account_id}/{aac_user_id}")
+            raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
+            raw = raw.strip()
+            if raw.startswith("```"):
+                lines = raw.split("\n")
+                raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+                raw = raw.strip()
+            start = raw.find('[')
+            if start == -1:
+                raise ValueError("No JSON array found in LLM response")
+            decoder = json.JSONDecoder()
+            parsed, _ = decoder.raw_decode(raw, start)
+            if not isinstance(parsed, list):
+                raise ValueError("LLM did not return a JSON array")
+            for r in parsed:
+                if r.get("fitzgeraldColor") not in FITZGERALD_VALID_COLORS:
+                    r["fitzgeraldColor"] = "none"
+            llm_results = parsed
+        except HTTPException:
+            raise
+        except Exception as e:
+            logging.error(f"Fitzgerald menu analyze error: {type(e).__name__}: {e}", exc_info=True)
+            raise HTTPException(status_code=500, detail=f"Menu color analysis failed: {type(e).__name__}: {str(e)}")
+
+    # Merge override + LLM results in original item order
+    combined = []
+    for item in items:
+        item_id = item.get("id", "")
+        if item_id in results_override:
+            combined.append({"id": item_id, "fitzgeraldColor": results_override[item_id]})
+        else:
+            match = next((r for r in llm_results if r.get("id") == item_id), None)
+            combined.append(match if match else {"id": item_id, "fitzgeraldColor": "none"})
+
+    return {"results": combined}
 
     try:
         logging.info(f"Fitzgerald menu analyze: {len(items)} items for {account_id}/{aac_user_id}")
@@ -36611,6 +36781,80 @@ Respond with ONLY a valid JSON array, one entry per board in the SAME ORDER, no 
     except Exception as e:
         logging.error(f"Fitzgerald menu analyze error: {type(e).__name__}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Menu color analysis failed: {type(e).__name__}: {str(e)}")
+
+
+@app.post("/api/fitzgerald/apply-all")
+async def fitzgerald_apply_all(
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """Bulk-apply Fitzgerald Key colors to all boards and menu items for the current user."""
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+    try:
+        config_data = await load_tap_nav_config(account_id, aac_user_id)
+        if not isinstance(config_data, dict):
+            raise HTTPException(status_code=404, detail="No tap config found")
+
+        boards = config_data.get('boards') or []
+        boards_updated = 0
+        buttons_updated = 0
+
+        for board in boards:
+            if not isinstance(board, dict):
+                continue
+            if board.get('board_type') == 'location':
+                continue
+            btns = board.get('buttons') or []
+            static_labels = [
+                b.get('label') or '' for b in btns
+                if isinstance(b, dict) and b.get('button_type') != 'dynamic'
+                and b.get('label')
+            ]
+            if not static_labels:
+                continue
+            numbered = "\n".join(f'{i+1}. "{lbl}"' for i, lbl in enumerate(static_labels))
+            prompt = _build_fitzgerald_classify_prompt(numbered)
+            try:
+                raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
+                raw = raw.strip()
+                if raw.startswith("```"):
+                    lines_r = raw.split("\n")
+                    raw = "\n".join(lines_r[1:-1] if lines_r[-1].strip() == "```" else lines_r[1:]).strip()
+                start = raw.find('[')
+                if start == -1:
+                    continue
+                decoder = json.JSONDecoder()
+                results, _ = decoder.raw_decode(raw, start)
+                if not isinstance(results, list):
+                    continue
+                color_map = {}
+                for r in results:
+                    if isinstance(r, dict) and r.get('label') and r.get('fitzgeraldColor') in FITZGERALD_VALID_COLORS:
+                        color_map[r['label'].lower()] = r['fitzgeraldColor']
+                for b in btns:
+                    if not isinstance(b, dict) or b.get('button_type') == 'dynamic':
+                        continue
+                    lbl = (b.get('label') or '').lower()
+                    fc = color_map.get(lbl)
+                    if fc and fc != 'none':
+                        b['background_color'] = _get_fitz_hex(fc)
+                        b['fitzgeraldColor'] = fc
+                        buttons_updated += 1
+                board['fitzgeraldColorCoding'] = True
+                boards_updated += 1
+            except Exception:
+                continue
+
+        # Apply to boards_menu items
+        _apply_fitzgerald_menu_colors(config_data.get('boards_menu') or [])
+
+        await save_tap_nav_config(account_id, aac_user_id, config_data)
+        return {"boards_updated": boards_updated, "buttons_updated": buttons_updated}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Fitzgerald apply-all error: {type(e).__name__}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Apply all failed: {type(e).__name__}: {str(e)}")
 
 
 if __name__ == "__main__":

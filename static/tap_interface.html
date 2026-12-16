@@ -7242,10 +7242,10 @@
                 }
             }
             
-            // Apply Fitzgerald colors to dynamic buttons if the board has color coding enabled
-            if (dynamicButtons.length > 0 && (targetBoardObj?.fitzgeraldColorCoding || categoryContext?.fitzgeraldColorCoding)) {
+            // Apply Fitzgerald colors to dynamic buttons only when global setting is enabled
+            if (dynamicButtons.length > 0 && tapConfig?.fitzgeraldColorCodingEnabled) {
                 try {
-                    const FITZ_HEX = { yellow:'#FFF176', orange:'#FFCC80', blue:'#90CAF9', green:'#A5D6A7', pink:'#F48FB1', white:'#F5F5F5' };
+                    const FITZ_HEX = { yellow:'#FFF176', orange:'#FFCC80', blue:'#90CAF9', green:'#A5D6A7', pink:'#F8BBD0', white:'#F5F5F5' };
                     const fitzResp = await authenticatedFetch('/api/fitzgerald/analyze-buttons', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -19692,7 +19692,7 @@ ${getTapLanguageDirective()}
                     board_word_options: [],
                     llm_prompt: `The partner said: "${question}". Generate short words and phrases the AAC user can say in response.`,
                     prompt_category: 'conversational response',
-                    fitzgeraldColorCoding: true,
+                    fitzgeraldColorCoding: !!(tapConfig?.fitzgeraldColorCodingEnabled),
                 };
 
                 currentCategory = wakeWordCategory;

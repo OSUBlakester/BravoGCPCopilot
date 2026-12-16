@@ -237,6 +237,29 @@
                     </div>
                 </div>
 
+                <div class="sgroup">
+                    <div class="sgroup-header"><i class="fas fa-palette"></i> Color Coding</div>
+                    <div class="srow">
+                        <div class="srow-meta">
+                            <span class="srow-label">Fitzgerald Color Key</span>
+                            <span class="srow-desc">When enabled, buttons and menu items are color-coded by part of speech using the Modified Fitzgerald Key</span>
+                        </div>
+                        <div class="srow-ctrl">
+                            <label class="tog"><input type="checkbox" id="ts-fitzgeraldColorCodingEnabled"><span class="tog-slider"></span></label>
+                        </div>
+                    </div>
+                    <div class="srow" id="ts-fitzUpdateRow" style="display:none;">
+                        <div class="srow-meta">
+                            <span class="srow-label">Update Background Colors</span>
+                            <span class="srow-desc">Re-analyze and apply Fitzgerald colors to all buttons and menu items</span>
+                        </div>
+                        <div class="srow-ctrl">
+                            <button id="ts-fitzApplyAllBtn" type="button" class="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 text-sm font-medium">Update Colors</button>
+                            <span id="ts-fitzApplyAllStatus" style="font-size:0.8rem;color:#6b7280;margin-left:0.75rem;"></span>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="ts-save-bar">
                     <button id="ts-save-btn" class="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 font-semibold">
                         <i class="fas fa-save mr-2"></i>Save Settings
@@ -283,33 +306,8 @@
                         <i class="fas fa-home mr-1"></i>Set as Home Board
                     </button>
                 </div>
-                <div class="flex items-center gap-4 pt-2 border-t border-gray-100">
-                    <label class="flex items-center gap-2 cursor-pointer">
-                        <input type="checkbox" id="fitzgeraldColorCoding" class="rounded">
-                        <span class="text-sm font-medium text-gray-700">Fitzgerald Color Coding</span>
-                        <span class="text-xs text-gray-500">(Modified Fitzgerald Key — colors static buttons by part of speech)</span>
-                    </label>
-                    <div id="fitzgeraldAnalyzeRow" class="hidden flex items-center gap-2">
-                        <button type="button" id="analyzeFitzgeraldBtn" class="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-md hover:bg-indigo-700">
-                            <i class="fas fa-palette mr-1"></i>Rerun Analyze Process
-                        </button>
-                        <span id="fitzgeraldAnalyzeStatus" class="text-xs text-gray-500"></span>
-                    </div>
-                </div>
             </div>
         </form>
-
-        <!-- Fitzgerald Analyze Progress Overlay -->
-        <div id="fitzgeraldProgressOverlay" class="fixed inset-0 bg-gray-900 bg-opacity-60 flex items-center justify-center hidden" style="z-index: 9000;">
-            <div class="bg-white rounded-xl shadow-2xl p-8 w-full max-w-sm mx-4 text-center">
-                <div class="flex justify-center mb-4">
-                    <div class="animate-spin rounded-full h-12 w-12 border-4 border-indigo-200 border-t-indigo-600"></div>
-                </div>
-                <h3 class="text-lg font-semibold text-gray-900 mb-2">Analyzing Button Colors</h3>
-                <p class="text-sm text-gray-500">Reviewing each button and assigning Modified Fitzgerald Key colors by part of speech…</p>
-                <p id="fitzgeraldProgressDetail" class="text-xs text-indigo-600 mt-3 font-medium"></p>
-            </div>
-        </div>
 
         <div id="setAsHomeBoardModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center hidden" style="z-index: 6000;">
             <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-md mx-4">
@@ -548,7 +546,7 @@
                         </label>
                     </div>
                     <div class="mb-4">
-                        <div><label for="buttonBgColor" class="block text-sm font-medium text-gray-700 mb-2">Background Color</label><select id="buttonBgColor" class="w-full px-3 py-2 border border-gray-300 rounded-md"><option value="#FFFFFF">Default</option><option value="#F9FAFB">Light Gray</option><option value="#FEF3C7">Light Yellow</option><option value="#D1FAE5">Light Green</option><option value="#DBEAFE">Light Blue</option><option value="#EDE9FE">Light Purple</option><option value="#FCE7F3">Light Pink</option><option value="#FEE2E2">Light Red</option><option value="#FFF7ED">Light Orange</option><option value="#059669">Green</option><option value="#2563EB">Blue</option><option value="#7C3AED">Purple</option><option value="#DB2777">Pink</option><option value="#DC2626">Red</option><option value="#D97706">Orange/Amber</option><option value="#1F2937">Dark Gray</option><option value="#000000">Black</option><optgroup label="── Fitzgerald Key ──"><option value="#FFF176">Fitzgerald Yellow (Pronouns)</option><option value="#FFCC80">Fitzgerald Orange (Verbs)</option><option value="#90CAF9">Fitzgerald Blue (Nouns)</option><option value="#A5D6A7">Fitzgerald Green (Descriptors)</option><option value="#F48FB1">Fitzgerald Pink (Social)</option><option value="#F5F5F5">Fitzgerald White (Prepositions)</option></optgroup></select></div>
+                        <div><label for="buttonBgColor" class="block text-sm font-medium text-gray-700 mb-2">Background Color</label><select id="buttonBgColor" class="w-full px-3 py-2 border border-gray-300 rounded-md"><option value="#FFFFFF">Default</option><option value="#F9FAFB">Light Gray</option><option value="#FEF3C7">Light Yellow</option><option value="#D1FAE5">Light Green</option><option value="#DBEAFE">Light Blue</option><option value="#EDE9FE">Light Purple</option><option value="#FCE7F3">Light Pink</option><option value="#FEE2E2">Light Red</option><option value="#FFF7ED">Light Orange</option><option value="#059669">Green</option><option value="#2563EB">Blue</option><option value="#7C3AED">Purple</option><option value="#DB2777">Pink</option><option value="#DC2626">Red</option><option value="#D97706">Orange/Amber</option><option value="#1F2937">Dark Gray</option><option value="#000000">Black</option><optgroup label="── Fitzgerald Key ──"><option value="#FFF176">Fitzgerald Yellow (Pronouns)</option><option value="#A5D6A7">Fitzgerald Green (Verbs)</option><option value="#FFCC80">Fitzgerald Orange (Nouns)</option><option value="#90CAF9">Fitzgerald Blue (Descriptors)</option><option value="#F8BBD0">Fitzgerald Pink (Social/Prepositions)</option><option value="#F5F5F5">Fitzgerald White (Conjunctions)</option><option value="#CE93D8">Fitzgerald Purple (Questions)</option><option value="#EF5350">Fitzgerald Red (Emergency)</option></optgroup></select></div>
                     </div>
                     <div class="mb-4"><label class="flex items-center"><input type="checkbox" id="buttonHidden" class="mr-2"><span class="text-sm font-medium text-gray-700">Hide this button</span></label></div>
                     <div class="mb-4 hidden" id="fitzgeraldColorSection">
@@ -558,11 +556,13 @@
                         </label>
                         <div class="flex gap-2 flex-wrap">
                             <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="yellow" class="sr-only"><span class="fitz-swatch" style="background:#FFF176;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Yellow — Pronouns"></span><span class="text-xs text-gray-600">Pronoun</span></label>
-                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="orange" class="sr-only"><span class="fitz-swatch" style="background:#FFCC80;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Orange — Verbs"></span><span class="text-xs text-gray-600">Verb</span></label>
-                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="blue" class="sr-only"><span class="fitz-swatch" style="background:#90CAF9;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Blue — Nouns"></span><span class="text-xs text-gray-600">Noun</span></label>
-                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="green" class="sr-only"><span class="fitz-swatch" style="background:#A5D6A7;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Green — Descriptors"></span><span class="text-xs text-gray-600">Descriptor</span></label>
-                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="pink" class="sr-only"><span class="fitz-swatch" style="background:#F48FB1;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Pink — Social/Greetings"></span><span class="text-xs text-gray-600">Social</span></label>
-                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="white" class="sr-only"><span class="fitz-swatch" style="background:#F5F5F5;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="White — Prepositions/Articles"></span><span class="text-xs text-gray-600">Preposition</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="green" class="sr-only"><span class="fitz-swatch" style="background:#A5D6A7;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Green — Verbs/Actions"></span><span class="text-xs text-gray-600">Verb</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="orange" class="sr-only"><span class="fitz-swatch" style="background:#FFCC80;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Orange — Nouns/Objects"></span><span class="text-xs text-gray-600">Noun</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="blue" class="sr-only"><span class="fitz-swatch" style="background:#90CAF9;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Blue — Adjectives/Descriptors"></span><span class="text-xs text-gray-600">Descriptor</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="pink" class="sr-only"><span class="fitz-swatch" style="background:#F8BBD0;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Pink — Social/Greetings/Prepositions"></span><span class="text-xs text-gray-600">Social</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="white" class="sr-only"><span class="fitz-swatch" style="background:#F5F5F5;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="White — Conjunctions/Determiners"></span><span class="text-xs text-gray-600">Conjunction</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="purple" class="sr-only"><span class="fitz-swatch" style="background:#CE93D8;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Purple — Question Words"></span><span class="text-xs text-gray-600">Question</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="red" class="sr-only"><span class="fitz-swatch" style="background:#EF5350;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="Red — Emergency/Negation"></span><span class="text-xs text-gray-600">Emergency</span></label>
                             <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="fitzgeraldColor" value="none" class="sr-only" checked><span class="fitz-swatch" style="background:#e5e7eb;border:2px solid #ccc;width:24px;height:24px;border-radius:4px;display:inline-block;" title="No color"></span><span class="text-xs text-gray-600">None</span></label>
                         </div>
                     </div>
@@ -2392,7 +2392,7 @@
                         if (buttonData.background_color && buttonData.background_color !== '#FFFFFF') {
                             buttonDiv.style.backgroundColor = buttonData.background_color;
                         } else if (currentBoardData.fitzgeraldColorCoding && buttonData.fitzgeraldColor && buttonData.fitzgeraldColor !== 'none' && buttonData.button_type !== 'dynamic') {
-                            const FITZ = { yellow:'#FFF176', orange:'#FFCC80', blue:'#90CAF9', green:'#A5D6A7', pink:'#F48FB1', white:'#F5F5F5' };
+                            const FITZ = { yellow:'#FFF176', orange:'#FFCC80', blue:'#90CAF9', green:'#A5D6A7', pink:'#F8BBD0', white:'#F5F5F5', red:'#EF5350' };
                             const fitzBg = FITZ[buttonData.fitzgeraldColor];
                             if (fitzBg) buttonDiv.style.backgroundColor = fitzBg;
                         }
@@ -4894,7 +4894,7 @@
                     try { const errBody = await resp.json(); errDetail = errBody.detail || errDetail; } catch {}
                     throw new Error(errDetail);
                 }
-                const FITZ_HEX = { yellow:'#FFF176', orange:'#FFCC80', blue:'#90CAF9', green:'#A5D6A7', pink:'#F48FB1', white:'#F5F5F5' };
+                const FITZ_HEX = { yellow:'#FFF176', green:'#A5D6A7', orange:'#FFCC80', blue:'#90CAF9', pink:'#F8BBD0', white:'#F5F5F5', purple:'#CE93D8', red:'#EF5350' };
                 const data = await resp.json();
                 (data.results || []).forEach(r => {
                     const btn = r.id
@@ -4928,7 +4928,7 @@
         // Silently analyzes all boards that have fitzgeraldColorCoding:true but no colored buttons yet.
         // Runs in the background after initial load — does not touch currentBoardData or the UI.
         async function runFitzgeraldInitialSetup() {
-            const FITZ_HEX = { yellow:'#FFF176', orange:'#FFCC80', blue:'#90CAF9', green:'#A5D6A7', pink:'#F48FB1', white:'#F5F5F5' };
+            const FITZ_HEX = { yellow:'#FFF176', green:'#A5D6A7', orange:'#FFCC80', blue:'#90CAF9', pink:'#F8BBD0', white:'#F5F5F5', purple:'#CE93D8', red:'#EF5350' };
             const uncoloredBoards = allBoards.filter(board => {
                 if (!board.fitzgeraldColorCoding) return false;
                 const staticBtns = (board.buttons || []).filter(b => b.label && b.button_type !== 'dynamic');
@@ -5093,6 +5093,9 @@
                 if (el('ts-enableSightWords'))  el('ts-enableSightWords').checked = s.enableSightWords !== false;
                 if (el('ts-sightWordGradeLevel')) el('ts-sightWordGradeLevel').value = s.sightWordGradeLevel || 'pre_k';
                 if (el('ts-disableTapPictograms')) el('ts-disableTapPictograms').checked = s.disableTapPictograms || false;
+                const fitzEnabled = s.fitzgeraldColorCodingEnabled || false;
+                if (el('ts-fitzgeraldColorCodingEnabled')) el('ts-fitzgeraldColorCodingEnabled').checked = fitzEnabled;
+                if (el('ts-fitzUpdateRow')) el('ts-fitzUpdateRow').style.display = fitzEnabled ? '' : 'none';
 
                 // Load action button config, merging with defaults to handle new buttons
                 if (s.actionButtonConfig && Array.isArray(s.actionButtonConfig)) {
@@ -5126,7 +5129,8 @@
                 const newUseHybridPages     = newTapDynamicRows > 0;
                 const enableSightWords      = el('ts-enableSightWords')?.checked !== false;
                 const sightWordGradeLevel   = el('ts-sightWordGradeLevel')?.value || 'pre_k';
-                const disableTapPictograms  = el('ts-disableTapPictograms')?.checked || false;
+                const disableTapPictograms        = el('ts-disableTapPictograms')?.checked || false;
+                const fitzgeraldColorCodingEnabled = el('ts-fitzgeraldColorCodingEnabled')?.checked || false;
                 try {
                     saveBtn.disabled = true;
                     saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Saving…';
@@ -5134,7 +5138,7 @@
                     const resp = await fetch('/api/settings', {
                         method: 'POST',
                         headers: getAuthHeaders(),
-                        body: JSON.stringify({ gridColumns: newGridColumns, tapWordsRows: newTapWordsRows, tapDynamicRows: newTapDynamicRows, useHybridPages: newUseHybridPages, enableSightWords, sightWordGradeLevel, disableTapPictograms, actionButtonConfig }),
+                        body: JSON.stringify({ gridColumns: newGridColumns, tapWordsRows: newTapWordsRows, tapDynamicRows: newTapDynamicRows, useHybridPages: newUseHybridPages, enableSightWords, sightWordGradeLevel, disableTapPictograms, actionButtonConfig, fitzgeraldColorCodingEnabled }),
                     });
                     if (resp.ok) {
                         // Update module-level grid variables
@@ -5185,6 +5189,45 @@
                 } finally {
                     saveBtn.disabled = false;
                     saveBtn.innerHTML = '<i class="fas fa-save mr-2"></i>Save Settings';
+                }
+            });
+        }
+
+        // Fitzgerald toggle — show/hide Update Colors row
+        const fitzToggle = document.getElementById('ts-fitzgeraldColorCodingEnabled');
+        const fitzUpdateRow = document.getElementById('ts-fitzUpdateRow');
+        if (fitzToggle && fitzUpdateRow) {
+            fitzToggle.addEventListener('change', () => {
+                fitzUpdateRow.style.display = fitzToggle.checked ? '' : 'none';
+            });
+        }
+
+        // Update Colors button
+        const fitzApplyBtn = document.getElementById('ts-fitzApplyAllBtn');
+        const fitzApplyStatus = document.getElementById('ts-fitzApplyAllStatus');
+        if (fitzApplyBtn) {
+            fitzApplyBtn.addEventListener('click', async () => {
+                fitzApplyBtn.disabled = true;
+                fitzApplyBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Analyzing…';
+                if (fitzApplyStatus) {
+                    fitzApplyStatus.style.color = '#6b7280';
+                    fitzApplyStatus.textContent = 'Analyzing all buttons and menus — this may take a moment…';
+                }
+                try {
+                    const resp = await fetch('/api/fitzgerald/apply-all', {
+                        method: 'POST',
+                        headers: getAuthHeaders(),
+                    });
+                    if (resp.ok) {
+                        if (fitzApplyStatus) { fitzApplyStatus.style.color = '#16a34a'; fitzApplyStatus.textContent = 'Done.'; }
+                    } else {
+                        if (fitzApplyStatus) { fitzApplyStatus.style.color = '#dc2626'; fitzApplyStatus.textContent = 'Failed. Please try again.'; }
+                    }
+                } catch (err) {
+                    if (fitzApplyStatus) { fitzApplyStatus.style.color = '#dc2626'; fitzApplyStatus.textContent = 'Error applying colors.'; }
+                } finally {
+                    fitzApplyBtn.disabled = false;
+                    fitzApplyBtn.innerHTML = 'Update Colors';
                 }
             });
         }
