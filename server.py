@@ -36783,22 +36783,44 @@ Respond with ONLY a valid JSON array, one entry per board in the SAME ORDER, no 
         raise HTTPException(status_code=500, detail=f"Menu color analysis failed: {type(e).__name__}: {str(e)}")
 
 
-# In-memory job status store for fitzgerald apply-all background jobs
-_fitz_apply_jobs: Dict[str, Dict] = {}
+async def _fitz_job_set(job_id: str, data: Dict) -> None:
+    """Write fitzgerald job status to Firestore so all instances can read it."""
+    global firestore_db
+    if firestore_db:
+        try:
+            loop = asyncio.get_event_loop()
+            ref = firestore_db.collection('fitzgerald_jobs').document(job_id)
+            await loop.run_in_executor(None, lambda: ref.set({**data, 'updated_at': datetime.now().isoformat()}))
+        except Exception:
+            pass
+
+async def _fitz_job_get(job_id: str) -> Optional[Dict]:
+    """Read fitzgerald job status from Firestore."""
+    global firestore_db
+    if not firestore_db:
+        return None
+    try:
+        loop = asyncio.get_event_loop()
+        ref = firestore_db.collection('fitzgerald_jobs').document(job_id)
+        snap = await loop.run_in_executor(None, ref.get)
+        return snap.to_dict() if snap.exists else None
+    except Exception:
+        return None
 
 
 async def _run_fitzgerald_apply_all(job_id: str, account_id: str, aac_user_id: str) -> None:
     """Background task: apply Fitzgerald colors to all boards and menu items."""
-    _fitz_apply_jobs[job_id] = {"status": "running", "boards_done": 0, "boards_total": 0}
+    await _fitz_job_set(job_id, {"status": "running", "boards_done": 0, "boards_total": 0})
     try:
         config_data = await load_tap_nav_config(account_id, aac_user_id)
         if not isinstance(config_data, dict):
-            _fitz_apply_jobs[job_id] = {"status": "error", "detail": "No tap config found"}
+            await _fitz_job_set(job_id, {"status": "error", "detail": "No tap config found"})
             return
 
         boards = [b for b in (config_data.get('boards') or [])
                   if isinstance(b, dict) and b.get('board_type') != 'location']
-        _fitz_apply_jobs[job_id]["boards_total"] = len(boards)
+        boards_done = 0
+        await _fitz_job_set(job_id, {"status": "running", "boards_done": 0, "boards_total": len(boards)})
 
         for board in boards:
             btns = board.get('buttons') or []
@@ -36833,14 +36855,15 @@ async def _run_fitzgerald_apply_all(job_id: str, account_id: str, aac_user_id: s
                             board['fitzgeraldColorCoding'] = True
                 except Exception as e:
                     logging.warning(f"Fitzgerald apply-all board error: {e}")
-            _fitz_apply_jobs[job_id]["boards_done"] = _fitz_apply_jobs[job_id].get("boards_done", 0) + 1
+            boards_done += 1
+            await _fitz_job_set(job_id, {"status": "running", "boards_done": boards_done, "boards_total": len(boards)})
 
         _apply_fitzgerald_menu_colors(config_data.get('boards_menu') or [])
         await save_tap_nav_config(account_id, aac_user_id, config_data)
-        _fitz_apply_jobs[job_id]["status"] = "done"
+        await _fitz_job_set(job_id, {"status": "done", "boards_done": boards_done, "boards_total": len(boards)})
     except Exception as e:
         logging.error(f"Fitzgerald apply-all background error: {e}", exc_info=True)
-        _fitz_apply_jobs[job_id] = {"status": "error", "detail": str(e)}
+        await _fitz_job_set(job_id, {"status": "error", "detail": str(e)})
 
 
 @app.post("/api/fitzgerald/apply-all")
@@ -36853,7 +36876,7 @@ async def fitzgerald_apply_all(
     account_id = current_ids["account_id"]
     aac_user_id = current_ids["aac_user_id"]
     job_id = f"fitz_{account_id}_{aac_user_id}_{_uuid.uuid4().hex[:8]}"
-    _fitz_apply_jobs[job_id] = {"status": "queued"}
+    await _fitz_job_set(job_id, {"status": "queued"})
     background_tasks.add_task(_run_fitzgerald_apply_all, job_id, account_id, aac_user_id)
     return {"job_id": job_id, "status": "queued"}
 
@@ -36861,7 +36884,7 @@ async def fitzgerald_apply_all(
 @app.get("/api/fitzgerald/apply-all/status/{job_id}")
 async def fitzgerald_apply_all_status(job_id: str):
     """Poll status of a fitzgerald apply-all background job."""
-    job = _fitz_apply_jobs.get(job_id)
+    job = await _fitz_job_get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
