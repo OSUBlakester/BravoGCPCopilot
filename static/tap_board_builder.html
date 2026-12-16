@@ -5202,7 +5202,7 @@
             });
         }
 
-        // Update Colors button
+        // Update Colors button — saves setting then starts background job and polls for completion
         const fitzApplyBtn = document.getElementById('ts-fitzApplyAllBtn');
         const fitzApplyStatus = document.getElementById('ts-fitzApplyAllStatus');
         if (fitzApplyBtn) {
@@ -5211,21 +5211,43 @@
                 fitzApplyBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Analyzing…';
                 if (fitzApplyStatus) {
                     fitzApplyStatus.style.color = '#6b7280';
-                    fitzApplyStatus.textContent = 'Analyzing all buttons and menus — this may take a moment…';
+                    fitzApplyStatus.textContent = 'Saving setting…';
                 }
                 try {
-                    const resp = await fetch('/api/fitzgerald/apply-all', {
+                    // Save the fitzgeraldColorCodingEnabled setting first
+                    await fetch('/api/settings', {
                         method: 'POST',
                         headers: getAuthHeaders(),
+                        body: JSON.stringify({ fitzgeraldColorCodingEnabled: true }),
                     });
-                    if (resp.ok) {
-                        if (fitzApplyStatus) { fitzApplyStatus.style.color = '#16a34a'; fitzApplyStatus.textContent = 'Done.'; }
-                    } else {
-                        if (fitzApplyStatus) { fitzApplyStatus.style.color = '#dc2626'; fitzApplyStatus.textContent = 'Failed. Please try again.'; }
-                    }
+                    if (fitzApplyStatus) fitzApplyStatus.textContent = 'Analyzing all buttons and menus — this may take a minute…';
+                    const startResp = await fetch('/api/fitzgerald/apply-all', {
+                        method: 'POST', headers: getAuthHeaders(),
+                    });
+                    if (!startResp.ok) throw new Error(`HTTP ${startResp.status}`);
+                    const { job_id } = await startResp.json();
+                    // Poll until done
+                    const poll = async () => {
+                        const sr = await fetch(`/api/fitzgerald/apply-all/status/${job_id}`, { headers: getAuthHeaders() });
+                        if (!sr.ok) throw new Error(`Poll HTTP ${sr.status}`);
+                        const st = await sr.json();
+                        if (st.status === 'done') {
+                            if (fitzApplyStatus) { fitzApplyStatus.style.color = '#16a34a'; fitzApplyStatus.textContent = 'Done.'; }
+                            fitzApplyBtn.disabled = false;
+                            fitzApplyBtn.innerHTML = 'Update Colors';
+                        } else if (st.status === 'error') {
+                            if (fitzApplyStatus) { fitzApplyStatus.style.color = '#dc2626'; fitzApplyStatus.textContent = `Failed: ${st.detail || 'unknown error'}`; }
+                            fitzApplyBtn.disabled = false;
+                            fitzApplyBtn.innerHTML = 'Update Colors';
+                        } else {
+                            const done = st.boards_done || 0, total = st.boards_total || '?';
+                            if (fitzApplyStatus) fitzApplyStatus.textContent = `Analyzing… ${done} of ${total} boards done`;
+                            setTimeout(poll, 2000);
+                        }
+                    };
+                    setTimeout(poll, 1500);
                 } catch (err) {
-                    if (fitzApplyStatus) { fitzApplyStatus.style.color = '#dc2626'; fitzApplyStatus.textContent = 'Error applying colors.'; }
-                } finally {
+                    if (fitzApplyStatus) { fitzApplyStatus.style.color = '#dc2626'; fitzApplyStatus.textContent = 'Error starting analysis.'; }
                     fitzApplyBtn.disabled = false;
                     fitzApplyBtn.innerHTML = 'Update Colors';
                 }

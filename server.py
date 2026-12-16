@@ -100,7 +100,7 @@ except ImportError:
     print(f"   Debug Mode: {DEBUG}")
 
 
-from fastapi import FastAPI, Request, HTTPException, Body, Path, Query, Response, Header, Depends, UploadFile, File, Form
+from fastapi import FastAPI, Request, HTTPException, Body, Path, Query, Response, Header, Depends, UploadFile, File, Form, BackgroundTasks
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -36783,78 +36783,88 @@ Respond with ONLY a valid JSON array, one entry per board in the SAME ORDER, no 
         raise HTTPException(status_code=500, detail=f"Menu color analysis failed: {type(e).__name__}: {str(e)}")
 
 
-@app.post("/api/fitzgerald/apply-all")
-async def fitzgerald_apply_all(
-    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
-):
-    """Bulk-apply Fitzgerald Key colors to all boards and menu items for the current user."""
-    account_id = current_ids["account_id"]
-    aac_user_id = current_ids["aac_user_id"]
+# In-memory job status store for fitzgerald apply-all background jobs
+_fitz_apply_jobs: Dict[str, Dict] = {}
+
+
+async def _run_fitzgerald_apply_all(job_id: str, account_id: str, aac_user_id: str) -> None:
+    """Background task: apply Fitzgerald colors to all boards and menu items."""
+    _fitz_apply_jobs[job_id] = {"status": "running", "boards_done": 0, "boards_total": 0}
     try:
         config_data = await load_tap_nav_config(account_id, aac_user_id)
         if not isinstance(config_data, dict):
-            raise HTTPException(status_code=404, detail="No tap config found")
+            _fitz_apply_jobs[job_id] = {"status": "error", "detail": "No tap config found"}
+            return
 
-        boards = config_data.get('boards') or []
-        boards_updated = 0
-        buttons_updated = 0
+        boards = [b for b in (config_data.get('boards') or [])
+                  if isinstance(b, dict) and b.get('board_type') != 'location']
+        _fitz_apply_jobs[job_id]["boards_total"] = len(boards)
 
         for board in boards:
-            if not isinstance(board, dict):
-                continue
-            if board.get('board_type') == 'location':
-                continue
             btns = board.get('buttons') or []
             static_labels = [
                 b.get('label') or '' for b in btns
-                if isinstance(b, dict) and b.get('button_type') != 'dynamic'
-                and b.get('label')
+                if isinstance(b, dict) and b.get('button_type') != 'dynamic' and b.get('label')
             ]
-            if not static_labels:
-                continue
-            numbered = "\n".join(f'{i+1}. "{lbl}"' for i, lbl in enumerate(static_labels))
-            prompt = _build_fitzgerald_classify_prompt(numbered)
-            try:
-                raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
-                raw = raw.strip()
-                if raw.startswith("```"):
-                    lines_r = raw.split("\n")
-                    raw = "\n".join(lines_r[1:-1] if lines_r[-1].strip() == "```" else lines_r[1:]).strip()
-                start = raw.find('[')
-                if start == -1:
-                    continue
-                decoder = json.JSONDecoder()
-                results, _ = decoder.raw_decode(raw, start)
-                if not isinstance(results, list):
-                    continue
-                color_map = {}
-                for r in results:
-                    if isinstance(r, dict) and r.get('label') and r.get('fitzgeraldColor') in FITZGERALD_VALID_COLORS:
-                        color_map[r['label'].lower()] = r['fitzgeraldColor']
-                for b in btns:
-                    if not isinstance(b, dict) or b.get('button_type') == 'dynamic':
-                        continue
-                    lbl = (b.get('label') or '').lower()
-                    fc = color_map.get(lbl)
-                    if fc and fc != 'none':
-                        b['background_color'] = _get_fitz_hex(fc)
-                        b['fitzgeraldColor'] = fc
-                        buttons_updated += 1
-                board['fitzgeraldColorCoding'] = True
-                boards_updated += 1
-            except Exception:
-                continue
+            if static_labels:
+                numbered = "\n".join(f'{i+1}. "{lbl}"' for i, lbl in enumerate(static_labels))
+                prompt = _build_fitzgerald_classify_prompt(numbered)
+                try:
+                    raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
+                    raw = raw.strip()
+                    if raw.startswith("```"):
+                        lines_r = raw.split("\n")
+                        raw = "\n".join(lines_r[1:-1] if lines_r[-1].strip() == "```" else lines_r[1:]).strip()
+                    start = raw.find('[')
+                    if start != -1:
+                        decoder = json.JSONDecoder()
+                        results, _ = decoder.raw_decode(raw, start)
+                        if isinstance(results, list):
+                            color_map = {r['label'].lower(): r['fitzgeraldColor']
+                                         for r in results
+                                         if isinstance(r, dict) and r.get('label') and r.get('fitzgeraldColor') in FITZGERALD_VALID_COLORS}
+                            for b in btns:
+                                if not isinstance(b, dict) or b.get('button_type') == 'dynamic':
+                                    continue
+                                fc = color_map.get((b.get('label') or '').lower())
+                                if fc and fc != 'none':
+                                    b['background_color'] = _get_fitz_hex(fc)
+                                    b['fitzgeraldColor'] = fc
+                            board['fitzgeraldColorCoding'] = True
+                except Exception as e:
+                    logging.warning(f"Fitzgerald apply-all board error: {e}")
+            _fitz_apply_jobs[job_id]["boards_done"] = _fitz_apply_jobs[job_id].get("boards_done", 0) + 1
 
-        # Apply to boards_menu items
         _apply_fitzgerald_menu_colors(config_data.get('boards_menu') or [])
-
         await save_tap_nav_config(account_id, aac_user_id, config_data)
-        return {"boards_updated": boards_updated, "buttons_updated": buttons_updated}
-    except HTTPException:
-        raise
+        _fitz_apply_jobs[job_id]["status"] = "done"
     except Exception as e:
-        logging.error(f"Fitzgerald apply-all error: {type(e).__name__}: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Apply all failed: {type(e).__name__}: {str(e)}")
+        logging.error(f"Fitzgerald apply-all background error: {e}", exc_info=True)
+        _fitz_apply_jobs[job_id] = {"status": "error", "detail": str(e)}
+
+
+@app.post("/api/fitzgerald/apply-all")
+async def fitzgerald_apply_all(
+    background_tasks: BackgroundTasks,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """Start a background job to apply Fitzgerald colors to all boards and menu items."""
+    import uuid as _uuid
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+    job_id = f"fitz_{account_id}_{aac_user_id}_{_uuid.uuid4().hex[:8]}"
+    _fitz_apply_jobs[job_id] = {"status": "queued"}
+    background_tasks.add_task(_run_fitzgerald_apply_all, job_id, account_id, aac_user_id)
+    return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/api/fitzgerald/apply-all/status/{job_id}")
+async def fitzgerald_apply_all_status(job_id: str):
+    """Poll status of a fitzgerald apply-all background job."""
+    job = _fitz_apply_jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
 
 
 if __name__ == "__main__":
