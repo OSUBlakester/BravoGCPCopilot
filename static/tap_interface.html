@@ -18918,6 +18918,20 @@ ${getTapLanguageDirective()}
                        .replace(/[^0-9]/g, '');
         }
 
+        function _baParseNumber(text) {
+            const s = String(text).toLowerCase().trim();
+            // Try direct numeric digit parse first (handles "10", "8", "3 rows" → strip non-digits)
+            const digits = s.replace(/[^0-9]/g, '');
+            if (digits.length > 0) { const d = parseInt(digits, 10); if (!isNaN(d)) return d; }
+            // Map number words — scan entire phrase for a word match
+            const ones = {zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,
+                          ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,
+                          sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20};
+            const words = s.split(/\s+/);
+            for (const w of words) { if (ones[w] != null) return ones[w]; }
+            return NaN;
+        }
+
         let _baPinAttempts = 0;
 
         async function startBravoAssistPinListening(attempt) {
@@ -19218,6 +19232,16 @@ ${getTapLanguageDirective()}
                 question: 'Tell me a little about this person — their interests, background, or anything helpful.',
                 inject: (p, answer) => { p.about = answer; }
             },
+            change_buttons_per_row: {
+                check: p => p.value == null || isNaN(p.value),
+                question: 'How many buttons per row? For example, say "eight buttons" or "ten buttons".',
+                inject: (p, answer) => { p.value = _baParseNumber(answer); }
+            },
+            change_rows: {
+                check: p => p.value == null || isNaN(p.value),
+                question: 'How many rows? For example, say "five rows" or "three rows".',
+                inject: (p, answer) => { p.value = _baParseNumber(answer); }
+            },
             add_button_page: {
                 check: p => !p.page_name || !String(p.page_name).trim(),
                 question: 'Which page should the button be added to?',
@@ -19250,6 +19274,8 @@ ${getTapLanguageDirective()}
                 : op_type === 'create_page' ? [_BA_VALUE_RULES.create_page]
                 : op_type === 'add_button' ? [_BA_VALUE_RULES.add_button_page, _BA_VALUE_RULES.add_button_text]
                 : op_type === 'update_button' ? [_BA_VALUE_RULES.update_button_value]
+                : op_type === 'change_buttons_per_row' ? [_BA_VALUE_RULES.change_buttons_per_row]
+                : op_type === 'change_rows' ? [_BA_VALUE_RULES.change_rows]
                 : [];
             for (const rule of rules) {
                 if (rule.check(params)) missing.push(rule);
@@ -19337,9 +19363,73 @@ ${getTapLanguageDirective()}
             });
         }
 
+        function startBravoAssistNumericListening() {
+            // Mirror the PIN listener exactly: continuous:false, restart on onend without result
+            const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognitionAPI) return;
+            _stopMainRecognitionForBravoAssist();
+            if (bravoAssistCommandRecognition) {
+                try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                bravoAssistCommandRecognition = null;
+            }
+            // Guard: modal must be open and we must still be in a numeric question
+            const op = bravoAssistPendingOperation;
+            if (!op) return;
+            const modal = document.getElementById('bravo-assist-modal');
+            if (!modal || modal.classList.contains('hidden')) return;
+
+            const heardEl = document.getElementById('bravo-assist-answer-heard');
+            const statusEl = document.getElementById('bravo-assist-status');
+            if (statusEl) statusEl.textContent = 'Listening...';
+            let processed = false;
+
+            const numRec = new SpeechRecognitionAPI();
+            numRec.continuous = false;
+            numRec.interimResults = true;
+            numRec.lang = 'en-US';
+            bravoAssistCommandRecognition = numRec;
+
+            numRec.onresult = (event) => {
+                const result = event.results[event.results.length - 1];
+                const raw = result[0].transcript.toLowerCase().trim();
+                if (heardEl) heardEl.textContent = raw;
+                if (!result.isFinal) return;
+                if (processed) return;
+                processed = true;
+                bravoAssistCommandRecognition = null;
+                receiveAnswerForQuestion(raw);
+            };
+
+            numRec.onerror = (e) => {
+                bravoAssistCommandRecognition = null;
+                // Don't restart on no-speech or abort — onend will handle it
+            };
+
+            numRec.onend = () => {
+                bravoAssistCommandRecognition = null;
+                if (!processed) {
+                    // Restart automatically, same as PIN listener does
+                    const m = document.getElementById('bravo-assist-modal');
+                    if (m && !m.classList.contains('hidden') && bravoAssistPendingOperation) {
+                        setTimeout(() => startBravoAssistNumericListening(), 300);
+                    }
+                }
+            };
+
+            try { numRec.start(); } catch(e) {
+                bravoAssistCommandRecognition = null;
+            }
+        }
+
         function startBravoAssistAnswerListening() {
             const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
             if (!SpeechRecognitionAPI) return;
+
+            // Delegate numeric questions to the dedicated numeric listener (mirrors PIN logic)
+            const op = bravoAssistPendingOperation;
+            const isNumeric = op && (op.operation_type === 'change_buttons_per_row' || op.operation_type === 'change_rows' || op.operation_type === 'create_location_page');
+            if (isNumeric) { startBravoAssistNumericListening(); return; }
+
             _stopMainRecognitionForBravoAssist();
             if (bravoAssistCommandRecognition) {
                 try { bravoAssistCommandRecognition.stop(); } catch(e) {}
@@ -19352,10 +19442,10 @@ ${getTapLanguageDirective()}
             let hasProcessed = false;
             let silenceTimer = null;
 
-            console.log('🎙️ [BA] startBravoAssistAnswerListening: creating recognition, _bravoAssistHoldingMic=', _bravoAssistHoldingMic);
+            console.log('🎙️ [BA] startBravoAssistAnswerListening: creating recognition');
 
             bravoAssistCommandRecognition = new SpeechRecognitionAPI();
-            bravoAssistCommandRecognition.continuous = true;  // Prevents Chrome instant-timeout after TTS
+            bravoAssistCommandRecognition.continuous = true;
             bravoAssistCommandRecognition.interimResults = true;
             bravoAssistCommandRecognition.maxAlternatives = 1;
 
@@ -19370,6 +19460,7 @@ ${getTapLanguageDirective()}
                 const current = (finalTranscript + interim).trim();
                 if (heardEl && current) heardEl.textContent = current;
                 if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+
                 if (event.results[event.results.length - 1].isFinal && finalTranscript.trim()) {
                     hasProcessed = true;
                     if (bravoAssistCommandRecognition) {
@@ -19378,7 +19469,6 @@ ${getTapLanguageDirective()}
                     }
                     receiveAnswerForQuestion(finalTranscript.trim());
                 } else if (current) {
-                    // Finalize after 1.5s of silence — handles short answers like numbers
                     silenceTimer = setTimeout(() => {
                         if (!hasProcessed && current) {
                             hasProcessed = true;
@@ -19394,12 +19484,11 @@ ${getTapLanguageDirective()}
 
             bravoAssistCommandRecognition.onerror = (e) => {
                 console.error('🎙️ [BA] answer mic error:', e.error);
-                if (e.error === 'no-speech') {
-                    // No speech detected yet — keep listening (continuous mode handles this)
-                    return;
-                }
+                if (e.error === 'no-speech') return; // continuous mode — keep listening
                 bravoAssistCommandRecognition = null;
-                if (statusEl) statusEl.textContent = 'Could not hear you. Please try again.';
+                if (!hasProcessed) {
+                    if (statusEl) statusEl.textContent = 'Could not hear you. Please try again.';
+                }
             };
 
             bravoAssistCommandRecognition.onend = () => {
@@ -19568,16 +19657,24 @@ ${getTapLanguageDirective()}
                 if (!execResp.ok) throw new Error(await execResp.text());
                 const result = await execResp.json();
                 const isLocationOp = op.operation_type === 'create_location_page';
+                const isLayoutOp = op.operation_type === 'change_buttons_per_row' || op.operation_type === 'change_rows';
                 if (isLocationOp) {
                     showBravoAssistProcessing('Building your page. This may take a moment...');
                 }
-                // Reload tap boards so the new page is available before announcing done
+                if (isLayoutOp) {
+                    showBravoAssistProcessing('Updating layout...');
+                }
+                // Reload tap boards so the new page/settings are available before announcing done
                 try {
                     await loadTapBoardStartupSettings();
                 } catch(e) { /* non-fatal */ }
                 hideBravoAssistProcessing();
                 closeBravoAssistModal();
                 await announce(result.message || "Done.", "system", false);
+                // For layout changes, reload the page so the new grid dimensions take effect
+                if (isLayoutOp) {
+                    setTimeout(() => window.location.reload(), 1800);
+                }
             } catch(e) {
                 hideBravoAssistProcessing();
                 const statusEl = document.getElementById('bravo-assist-status');

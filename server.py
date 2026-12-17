@@ -36120,6 +36120,8 @@ Supported operations and example phrases that map to them:
 - "create_page": create a new page, add a page, make a page (when NOT about a location)
 - "add_button": add a button, add an option, add a word
 - "update_button": change a button, rename a button, hide a button, update a button
+- "change_buttons_per_row": change buttons per row, change columns, change how many buttons across, change number of buttons (when NOT about rows), change grid width
+- "change_rows": change the number of rows, change how many rows, change grid height (ONLY when explicitly about rows — not buttons)
 - "unknown": anything that does NOT clearly match one of the operations above
 
 If the command does not match any supported operation, use operation_type "unknown".
@@ -36133,6 +36135,8 @@ the command. If it is NOT explicitly stated, leave the param empty and go to STE
 - create_page: {{"page_name": "...", "description": "...", "button_count": 10}}
 - add_button: {{"page_name": "...", "button_text": "..."}}
 - update_button: {{"page_name": "...", "button_text": "...", "field": "text"|"hidden", "value": "..."}}
+- change_buttons_per_row: {{"value": <number>}}
+- change_rows: {{"value": <number>}}
 
 STEP 3 — If the value/content is missing from the command, ask for it using EXACTLY these questions:
 - create_location_page (no page name): "What should the new Location page be called?"
@@ -36148,6 +36152,8 @@ STEP 3 — If the value/content is missing from the command, ask for it using EX
 - create_page (no page name): "What should the new page be called?"
 - add_button (no button text): "What should the button say?"
 - update_button (no new value): "What should the button be changed to?"
+- change_buttons_per_row (no value): "How many buttons per row? For example, say eight buttons or ten buttons."
+- change_rows (no value): "How many rows? For example, say five rows or three rows."
 If the value IS explicitly in the command, do NOT ask. Max 1 question at a time.
 For add_family_friend, birthday and email are optional — do NOT ask for them unless the admin volunteers the info.
 
@@ -36579,6 +36585,39 @@ Respond with ONLY a JSON array of strings, e.g.: ["I want to go home", "Can we e
         await save_friends_family_to_file(account_id, aac_user_id, ff_data)
         await cache_manager.invalidate_cache(account_id, aac_user_id)
         return {"success": True, "message": f"{name} ({relationship}) added to Family & Friends. Done."}
+
+    elif op == "change_buttons_per_row":
+        value = params.get("value")
+        _number_words = {"zero":0,"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,
+                         "eight":8,"nine":9,"ten":10,"eleven":11,"twelve":12,"thirteen":13,
+                         "fourteen":14,"fifteen":15,"sixteen":16,"seventeen":17,"eighteen":18}
+        try:
+            sv = str(value).lower().strip()
+            count = _number_words[sv] if sv in _number_words else int(''.join(c for c in sv if c.isdigit()))
+        except Exception:
+            raise HTTPException(status_code=400, detail="value must be a number.")
+        count = max(2, min(18, count))
+        settings = await load_settings_from_file(account_id, aac_user_id)
+        settings["gridColumns"] = count
+        await save_settings_to_file(account_id, aac_user_id, settings)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Buttons per line changed to {count}. Done."}
+
+    elif op == "change_rows":
+        value = params.get("value")
+        _number_words2 = {"zero":0,"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,
+                          "eight":8,"nine":9,"ten":10}
+        try:
+            sv = str(value).lower().strip()
+            count = _number_words2[sv] if sv in _number_words2 else int(''.join(c for c in sv if c.isdigit()))
+        except Exception:
+            raise HTTPException(status_code=400, detail="value must be a number.")
+        count = max(1, min(10, count))
+        settings = await load_settings_from_file(account_id, aac_user_id)
+        settings["tapWordsRows"] = count
+        await save_settings_to_file(account_id, aac_user_id, settings)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Number of rows changed to {count}. Done."}
 
     elif op == "unknown":
         return {"success": False, "message": "I'm sorry, I do not know how to do that yet."}
