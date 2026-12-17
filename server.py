@@ -100,7 +100,7 @@ except ImportError:
     print(f"   Debug Mode: {DEBUG}")
 
 
-from fastapi import FastAPI, Request, HTTPException, Body, Path, Query, Response, Header, Depends, UploadFile, File, Form
+from fastapi import FastAPI, Request, HTTPException, Body, Path, Query, Response, Header, Depends, UploadFile, File, Form, BackgroundTasks
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -158,9 +158,11 @@ from google.cloud.firestore_v1 import Client as FirestoreClient # Alias to avoid
 from routes import router as static_router # Import static pages router
 from jokes_system import jokes_db, JokesDatabase, bulk_import_icanhazdadjoke, cleanup_joke_quotes
 try:
-    from scratch_pools import CATEGORY_STATIC_POOLS, WORD_VARIANTS
+    from scratch_pools import CATEGORY_STATIC_POOLS, WORD_VARIANTS, POOL_FITZGERALD_COLORS, POOL_CATEGORY_DEFAULT_FITZ
 except ImportError:
     CATEGORY_STATIC_POOLS = {}
+    POOL_FITZGERALD_COLORS = {}
+    POOL_CATEGORY_DEFAULT_FITZ = {}
 
 try:
     from static_image_assignments import STATIC_IMAGE_ASSIGNMENTS
@@ -365,6 +367,7 @@ template_user_data_paths = {
             {"row": 0,"col": 12,"text": "Favorite Topics", "LLMQuery": "", "targetPage": "!favorites", "queryType": "", "speechPhrase": None, "customAudioFile": None, "hidden": False},
             {"row": 0,"col": 13,"text": "Free Style", "targetPage": "!freestyle", "queryType": "", "speechPhrase": "I'm picking my words.  Give me a minute:", "customAudioFile": None, "hidden": False},
             {"row": 0,"col": 14,"text": "My Mood", "targetPage": "!mood", "queryType": "", "speechPhrase": "I want to update how I'm feeling", "customAudioFile": None, "hidden": False},
+            {"row": 0,"col": 15,"text": "Follow Up", "LLMQuery": "Review the user's recent conversations and generate #LLMOptions natural follow-up topics, statements, or questions the user could raise to continue or build on those earlier discussions. Prioritize conversations that happened at or near the user's current location. Each option should be phrased in first person as if the user is naturally picking up an earlier thread, adding to something they said before, or asking a follow-up to a question that was raised.", "targetPage": "", "queryType": "followup", "speechPhrase": "I want to follow up on something we talked about", "customAudioFile": None, "hidden": False},
         ]
     },
     {
@@ -1884,7 +1887,9 @@ DEFAULT_SETTINGS = {
     "regenerate_boards": False,
     "mascot": "buddy",
     "customMoodOptions": None,
-    "actionButtonConfig": None
+    "actionButtonConfig": None,
+    "bravoAssistEnabled": False,  # Bravo Assist admin voice command feature
+    "fitzgeraldColorCodingEnabled": False,  # Modified Fitzgerald Key color coding for buttons and menus
 }
 
 
@@ -3299,24 +3304,22 @@ Analyze the provided context to create helpful, personalized suggestions."""
         """
         Builds the DELTA context - dynamic data that changes frequently.
         This is passed as standard input text with each request (NOT cached).
-        
+
         Includes:
         - Current mood (changes frequently)
         - Current location/people/activity (changes per request)
         - Current date and diary entries (date-sensitive; query-sensitive)
-        - Recent chat history (last 10 turns)
-        - User pages (frequently edited)
+        - Chat history ONLY for Follow Up requests (keyword-triggered; excluded otherwise to reduce token cost)
         """
         logging.info(f"⚡ Building DELTA context (dynamic data) for {account_id}/{aac_user_id}...")
-        
+
         query_hint_lower = str(query_hint or "").lower()
 
-        # Fetch dynamic data
-        # NOTE: chat_history uses recent messages (CHAT_HISTORY_ACTIVE_DAYS) to match BASE context
+        # Fetch dynamic data — chat_history excluded from base fetch to reduce token cost on every call.
+        # It is loaded on demand below only when the query explicitly needs it (Follow Up button).
         # NOTE: pages moved to BASE cache (they rarely change, but are huge)
         tasks = {
             "user_current": load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT),
-            "chat_history": load_recent_chat_history(account_id, aac_user_id, days=CHAT_HISTORY_ACTIVE_DAYS),
             "consent": load_consent(account_id, aac_user_id),
         }
         if include_rich_context:
@@ -3588,55 +3591,24 @@ Undated Diary Entries (use cautiously, max 5):
 
         delta_parts.append("\n🎉 " + celebrations_context + "\n")
         
-        # CHAT HISTORY: rich mode keeps full recent history, fast mode keeps a compact tail.
-        # This significantly reduces cache size/cost since messages change frequently
-        if context_data["chat_history"]:
-            recent_messages = context_data["chat_history"]
-
-            if not include_rich_context:
-                compact_messages: List[Dict[str, Any]] = []
-                for msg in recent_messages[-8:]:
-                    if not isinstance(msg, dict):
-                        continue
-                    compact_messages.append({
-                        "question": str(msg.get("question", ""))[:120],
-                        "response": str(msg.get("response", ""))[:180],
-                        "timestamp": msg.get("timestamp"),
-                    })
+        # CHAT HISTORY: only included when the query explicitly requests a follow-up on past conversations.
+        # Excluded from all other calls to reduce non-cached token cost (the base cache already carries
+        # the chat_narrative summary with extracted facts and preferences).
+        _followup_keywords = [
+            "recent conversations", "recently communicated", "follow-up topics",
+            "follow up on", "pick up an earlier", "build on earlier",
+        ]
+        if any(kw in query_hint_lower for kw in _followup_keywords):
+            recent_messages = await load_recent_chat_history(account_id, aac_user_id, days=CHAT_HISTORY_ACTIVE_DAYS)
+            if recent_messages:
                 delta_parts.append(
-                    f"\n💬 RECENT CHAT SNAPSHOT (FAST MODE, last {len(compact_messages)} messages):\n"
-                    f"{json.dumps(compact_messages, indent=2)}\n"
+                    f"\n💬 RECENT CHAT HISTORY (Last {CHAT_HISTORY_ACTIVE_DAYS} days, {len(recent_messages)} messages):\n"
+                    f"{json.dumps(recent_messages, indent=2)}\n"
                 )
-                delta_string = "\n".join(delta_parts)
-                logging.warning(
-                    f"✅ DELTA context (FAST) for {account_id}/{aac_user_id} is {len(delta_string)} chars "
-                    f"(~{len(delta_string)//4} tokens)"
+                logging.info(
+                    f"Including {len(recent_messages)} chat history messages (follow-up request) "
+                    f"for {account_id}/{aac_user_id}"
                 )
-                logging.warning(f"📋 DELTA PREVIEW (first 500 chars): {delta_string[:500]}")
-                return delta_string
-            
-            # Extract jokes from recent messages for explicit repetition avoidance
-            recent_jokes = []
-            for msg in recent_messages:
-                response = msg.get("response", "").lower()
-                # Check if it's likely a joke (contains common joke patterns)
-                if any(pattern in response for pattern in ["why did", "what do you call", "how do you", "what's the difference"]):
-                    # Extract the full joke text
-                    joke_text = msg.get("response", "")[:200]  # First 200 chars
-                    if joke_text:
-                        recent_jokes.append(joke_text)
-            
-            # Add explicit joke avoidance warning if jokes were found
-            if recent_jokes:
-                joke_warning = "⚠️ CRITICAL - AVOID THESE RECENTLY USED JOKES:\n"
-                for i, joke in enumerate(recent_jokes[:10], 1):  # Max 10 most recent
-                    joke_warning += f"  {i}. {joke}\n"
-                joke_warning += "\n🚫 DO NOT generate any of these jokes again. Create COMPLETELY NEW and DIFFERENT jokes.\n"
-                delta_parts.append(f"--- Recently Used Jokes (DO NOT REPEAT) ---\n{joke_warning}\n")
-            
-            delta_parts.append(f"\n💬 RECENT CHAT HISTORY (Last {CHAT_HISTORY_ACTIVE_DAYS} days, {len(recent_messages)} messages):\n{json.dumps(recent_messages, indent=2)}\n")
-            logging.warning(f"✅ Including ALL {len(recent_messages)} recent messages in DELTA (not cached)")
-            logging.warning(f"📊 Chat history size: {len(json.dumps(recent_messages))} chars")
         
         # User-defined pages moved to BASE cache (too large for DELTA)
         
@@ -9112,6 +9084,8 @@ class SettingsModel(BaseModel):
     mascot: Optional[str] = Field(None, description="Mascot character for button images (e.g., 'bobby', 'bonnie', 'buddy').")
     customMoodOptions: Optional[List[Dict[str, str]]] = Field(None, description="Custom list of mood options (name + emoji). Null means use built-in defaults.")
     actionButtonConfig: Optional[List[Dict[str, Any]]] = Field(None, description="Ordered list of action toolbar buttons with id and enabled flag.")
+    bravoAssistEnabled: Optional[bool] = Field(None, description="Enable Bravo Assist admin voice command feature.")
+    fitzgeraldColorCodingEnabled: Optional[bool] = Field(None, description="Enable Modified Fitzgerald Key color coding for all buttons and menus.")
 
 
     @field_validator('wakeWordInterjection', 'wakeWordName', 'CountryCode', mode='before')
@@ -9520,6 +9494,7 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
                                 'hidden': False,
                                 'prompt_category': f'after_{word_key}',
                                 'dynamic_rows': tap_dynamic_rows,
+                                'fitzgeraldColorCoding': False,
                                 'llm_prompt': (
                                     f'Generate short words and phrases that commonly follow '
                                     f'"{word}" in everyday AAC communication. '
@@ -14500,7 +14475,15 @@ async def record_chat_history_endpoint(payload: ChatHistoryPayload, current_ids:
             return JSONResponse(content={"message": "Chat history recording skipped — parental consent required."})
 
         timestamp = dt.now().isoformat()
-        
+
+        # Fetch current location to tag the entry (used by Follow Up button to filter by location)
+        _entry_location = ""
+        try:
+            _current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT)
+            _entry_location = (_current_state or {}).get("location", "") or ""
+        except Exception:
+            pass
+
         # Save basic entry immediately (fast - no classification needed)
         log_entry = {
             "timestamp": timestamp,
@@ -14516,7 +14499,9 @@ async def record_chat_history_endpoint(payload: ChatHistoryPayload, current_ids:
                 "age_days": 0
             }
         }
-        
+        if _entry_location:
+            log_entry["location"] = _entry_location
+
         # Load and save immediately
         history = await load_chat_history(account_id, aac_user_id)
         history.append(log_entry)
@@ -24728,6 +24713,26 @@ async def _ensure_static_image_index(mascot: str) -> Dict[str, str]:
     return await _build_static_image_index(mc)
 
 
+_FITZ_COLOR_HEX = {
+    'yellow': '#FFF176',   # Pronouns
+    'green':  '#A5D6A7',   # Verbs / Actions
+    'orange': '#FFCC80',   # Nouns / Objects
+    'blue':   '#90CAF9',   # Adjectives / Descriptors
+    'pink':   '#F8BBD0',   # Social, Greetings, Prepositions
+    'white':  '#F5F5F5',   # Conjunctions, Determiners
+    'purple': '#CE93D8',   # Question words
+    'red':    '#EF5350',   # Emergency, Negation
+}
+
+
+def _get_fitz_hex_for_pool_word(word: str, pool_key: str) -> str:
+    """Return Fitzgerald hex for a pool word, or '#FFFFFF' if not found."""
+    color_name = POOL_FITZGERALD_COLORS.get(str(word).strip().lower())
+    if color_name:
+        return _FITZ_COLOR_HEX.get(color_name, '#FFFFFF')
+    return POOL_CATEGORY_DEFAULT_FITZ.get(pool_key, '#FFFFFF')
+
+
 def _make_pool_button_entry(
     pool_idx: int,
     word: str,
@@ -24735,13 +24740,14 @@ def _make_pool_button_entry(
     is_overflow: bool,
     grid_cols: int,
     default_button_action: str,
+    fitz_hex: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create a single static pool button dict (shared between regenerate_boards and backfill)."""
     variants = WORD_VARIANTS.get(str(word).strip().lower(), {})
     btn: Dict[str, Any] = {
         'id': f"btn_{board_id}_pool_{pool_idx}",
         'label': word,
-        'background_color': '#FFFFFF',
+        'background_color': fitz_hex if fitz_hex else '#FFFFFF',
         'text_color': '#000000',
         'after_selection': default_button_action,
         'button_type': 'static',
@@ -25578,13 +25584,14 @@ async def _assign_images_to_tap_config(
                 for b in pool_btns
                 if isinstance(b, dict) and b.get('pool_index') is not None
             }
+            _bpk = _pool_key(str(board.get('prompt_category') or '')) or _pool_key(str(board.get('label') or ''))
             new_buttons = []
             for idx, word in enumerate(pool):
                 btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action)
                 ex = existing_by_label.get(str(word).strip().lower()) or existing_by_pool_idx.get(idx)
                 if ex:
-                    for preserve in ('image_url', 'custom_audio_file', 'background_color', 'text_color',
-                                     'after_selection', 'target_board_id'):
+                    for preserve in ('image_url', 'custom_audio_file', 'text_color',
+                                     'after_selection', 'target_board_id', 'fitzgeraldColor'):
                         if ex.get(preserve) is not None:
                             btn[preserve] = ex[preserve]
                 new_buttons.append(btn)
@@ -27014,6 +27021,7 @@ class TapBoardButton(BaseModel):
     hidden: bool = Field(default=False, description="Whether button is hidden")
     plural: Optional[str] = Field(None, description="Plural form of button label")
     past_tense: Optional[str] = Field(None, description="Past tense form of button label")
+    fitzgeraldColor: Optional[str] = Field(None, description="Modified Fitzgerald Key color category")
 
 
 class TapBoard(BaseModel):
@@ -27104,6 +27112,14 @@ class TapBoardCreateRequest(BaseModel):
     created_during_migration: bool = Field(False, description="Board was created during TouchChat migration and has not yet been configured")
     dynamic_rows: Optional[int] = Field(None, description="Number of AI-generated dynamic rows at bottom of board; None = use global setting")
     is_customized: bool = Field(False, description="Whether this board has been manually customized")
+    fitzgeraldColorCoding: Optional[bool] = Field(False, description="Whether Fitzgerald color coding is enabled for this board")
+    board_type_override: Optional[str] = Field(None, description="Override board_type (e.g. 'location')")
+    location_name: Optional[str] = Field(None, description="Location name for location boards")
+    people_present: Optional[str] = Field(None, description="People present for location boards")
+    activity: Optional[str] = Field(None, description="Activity for location boards")
+    language_override: Optional[str] = Field(None, description="Language override for location boards")
+    location_exclusions: Optional[str] = Field(None, description="Exclusions for location boards")
+    max_location_options: Optional[int] = Field(None, description="Max options for location boards")
 
 
 class TapBoardUpdateRequest(BaseModel):
@@ -27126,6 +27142,13 @@ class TapBoardUpdateRequest(BaseModel):
     created_during_migration: bool = Field(False, description="Board was created during TouchChat migration and has not yet been configured")
     dynamic_rows: Optional[int] = Field(None, description="Number of AI-generated dynamic rows at bottom of board; None = use global setting")
     is_customized: bool = Field(False, description="Whether this board has been manually customized")
+    fitzgeraldColorCoding: Optional[bool] = Field(False, description="Whether Fitzgerald color coding is enabled for this board")
+    location_name: Optional[str] = Field(None, description="Location name for location boards")
+    people_present: Optional[str] = Field(None, description="People present for location boards")
+    activity: Optional[str] = Field(None, description="Activity for location boards")
+    language_override: Optional[str] = Field(None, description="Language override for location boards")
+    location_exclusions: Optional[str] = Field(None, description="Exclusions for location boards")
+    max_location_options: Optional[int] = Field(None, description="Max options for location boards")
 
 
 class ConvertAIBoardsToStaticRequest(BaseModel):
@@ -27163,7 +27186,7 @@ def _normalize_board_type(value: Any) -> str:
     normalized = str(value or 'ai').strip().lower()
     if normalized == 'hybrid':
         return 'static'
-    if normalized not in {'ai', 'static', 'system'}:
+    if normalized not in {'ai', 'static', 'system', 'location'}:
         return 'ai'
     return normalized
 
@@ -27221,6 +27244,7 @@ def _normalize_board_button_payload(button: Dict[str, Any], index: int) -> Dict[
         'button_type': button.get('button_type') or 'static',
         'plural': button.get('plural') or None,
         'past_tense': button.get('past_tense') or None,
+        'fitzgeraldColor': button.get('fitzgeraldColor') or None,
     }
 
 
@@ -27259,6 +27283,13 @@ def _normalize_board_payload(
         'created_during_migration': bool(board_data.get('created_during_migration', False)) and len(normalized_buttons) == 0,
         'dynamic_rows': board_data.get('dynamic_rows'),
         'is_customized': bool(board_data.get('is_customized', False)),
+        'fitzgeraldColorCoding': bool(board_data.get('fitzgeraldColorCoding', False)),
+        'location_name': board_data.get('location_name') or None,
+        'people_present': board_data.get('people_present') or None,
+        'activity': board_data.get('activity') or None,
+        'language_override': board_data.get('language_override') or None,
+        'location_exclusions': board_data.get('location_exclusions') or None,
+        'max_location_options': board_data.get('max_location_options') or None,
     }
 
 
@@ -27489,6 +27520,7 @@ def ensure_tap_boards_structure(
                     'default_columns': 12,
                     'max_rows': 7,
                     'buttons': _convert_children_to_board_buttons(button_node.get('children')),
+                    'fitzgeraldColorCoding': False,
                 }
                 derived_boards.append(board)
 
@@ -27681,6 +27713,7 @@ def ensure_tap_boards_structure(
                 'default_columns': DEFAULT_COLUMNS,
                 'max_rows': 7,
                 'buttons': [],
+                'fitzgeraldColorCoding': False,
             })
             merged_board_ids.add(home_board_id)
 
@@ -27751,8 +27784,10 @@ def normalize_boards_menu_items(
                 continue
 
             raw_board_id = str(item.get('board_id') or '').strip()
-            # board_id is optional; only validate if provided
-            board_id: Optional[str] = raw_board_id if raw_board_id and raw_board_id in valid_board_ids else None
+            # board_id is optional; keep any non-empty value — validation against
+            # valid_board_ids is skipped because newly-created boards may not yet
+            # be reflected in the loaded config snapshot.
+            board_id: Optional[str] = raw_board_id if raw_board_id else None
 
             label = str(item.get('label') or board_id or f'Menu Item {index + 1}')
             item_id = str(item.get('id') or '').strip()
@@ -27774,12 +27809,9 @@ def normalize_boards_menu_items(
                 'custom_audio_file': item.get('custom_audio_file'),
                 'background_color': item.get('background_color') or '#FFFFFF',
                 'text_color': item.get('text_color') or '#000000',
+                'special_function': item.get('special_function') or None,
                 'children': normalized_children,
             }
-
-            # Enforce leaf-only board target assignment.
-            if len(normalized_children) > 0:
-                normalized_item['board_id'] = None
 
             normalized_level.append(normalized_item)
 
@@ -28659,6 +28691,88 @@ def normalize_compose_tap_config(config_data: Optional[Dict]) -> Tuple[Optional[
 
     return config_data, normalized
 
+# Fitzgerald Key colors applied to menu navigation buttons by prompt_category for new users
+_FITZGERALD_MENU_COLORS: Dict[str, str] = {
+    # Social / Greetings / Prepositions / Other Words → pink
+    'greetings': '#F8BBD0', 'respond': '#F8BBD0', 'generic_greetings': '#F8BBD0',
+    'other_words': '#F8BBD0',
+    # Emergency / Safety / Negation → red
+    'help': '#EF5350', 'emergency': '#EF5350', 'need_assistance': '#EF5350',
+    # Question words → purple
+    'questions': '#CE93D8', 'ask': '#CE93D8',
+    # Verbs / Actions → green
+    'actions': '#A5D6A7', 'hygiene': '#A5D6A7',
+    # Descriptors / Adjectives → blue
+    'describe': '#90CAF9', 'rating': '#90CAF9', 'emotions': '#90CAF9',
+    'touch': '#90CAF9', 'sight': '#90CAF9', 'taste': '#90CAF9',
+    'color': '#90CAF9', 'size': '#90CAF9', 'shape': '#90CAF9',
+    'age': '#90CAF9', 'smell': '#90CAF9', 'character': '#90CAF9',
+    'temperature': '#90CAF9', 'sound': '#90CAF9', 'weather': '#90CAF9',
+    'about_me': '#90CAF9', 'comfort': '#90CAF9', 'feelings': '#90CAF9',
+    # Conjunctions / Numbers / Time → white
+    'numbers': '#F5F5F5', 'dates_and_times': '#F5F5F5',
+    # Nouns / People / Places / Things → orange
+    'people': '#FFCC80', 'places': '#FFCC80', 'things': '#FFCC80',
+    'around_the_house': '#FFCC80', 'clothes': '#FFCC80', 'technology': '#FFCC80',
+    'body_parts': '#FFCC80', 'health': '#FFCC80',
+    'school_and_work': '#FFCC80', 'outside': '#FFCC80',
+    'toys_and_games': '#FFCC80', 'sports_and_hobbies': '#FFCC80',
+    'tools_and_hardware': '#FFCC80', 'vehicles_and_transportation': '#FFCC80',
+    'money_and_shopping': '#FFCC80', 'general_things': '#FFCC80',
+    'science': '#FFCC80', 'imaginary': '#FFCC80',
+    'food': '#FFCC80', 'food_and_drink': '#FFCC80',
+    'food_breakfast': '#FFCC80', 'food_lunch_dinner': '#FFCC80',
+    'food_desserts': '#FFCC80', 'food_fruits_veggies': '#FFCC80', 'food_snacks': '#FFCC80',
+    'food_restaurant': '#FFCC80', 'food_restaurant_american': '#FFCC80',
+    'food_restaurant_chickfila': '#FFCC80', 'food_restaurant_chinese': '#FFCC80',
+    'food_restaurant_italian': '#FFCC80', 'food_restaurant_japanese': '#FFCC80',
+    'food_restaurant_mcdonalds': '#FFCC80', 'food_restaurant_mexican': '#FFCC80',
+    'food_restaurant_pizza': '#FFCC80', 'food_restaurant_subway': '#FFCC80',
+    'food_restaurant_tacobell': '#FFCC80',
+    'drink': '#FFCC80', 'drink_cold': '#FFCC80', 'drink_hot': '#FFCC80',
+    'animals': '#FFCC80', 'birds': '#FFCC80', 'fish': '#FFCC80',
+    'insects': '#FFCC80', 'reptiles': '#FFCC80', 'dinosaurs': '#FFCC80',
+    'wild_animals': '#FFCC80', 'pets': '#FFCC80',
+    'music': '#FFCC80', 'movies': '#FFCC80', 'books': '#FFCC80', 'tv_shows': '#FFCC80',
+    'entertainment': '#FFCC80', 'interests': '#FFCC80',
+    'family': '#FFCC80', 'in_the_room': '#FFCC80', 'personal_info': '#FFCC80',
+}
+
+_FITZGERALD_MENU_LABEL_OVERRIDES: Dict[str, str] = {
+    'greetings': '#F8BBD0', 'respond': '#F8BBD0', 'social': '#F8BBD0',
+    'other words': '#F8BBD0', 'other_words': '#F8BBD0',
+    'help': '#EF5350', 'emergency': '#EF5350',
+    'questions': '#CE93D8',
+    'actions': '#A5D6A7', 'hygiene': '#A5D6A7',
+    'describe': '#90CAF9', 'emotions': '#90CAF9', 'feelings': '#90CAF9', 'weather': '#90CAF9',
+    'numbers': '#F5F5F5', 'dates and times': '#F5F5F5', 'spell': '#F5F5F5',
+    'people': '#FFCC80', 'places': '#FFCC80', 'things': '#FFCC80',
+    'food': '#FFCC80', 'drink': '#FFCC80', 'animals': '#FFCC80',
+    'entertainment': '#FFCC80', 'games': '#FFCC80',
+    'around the house': '#FFCC80', 'clothes': '#FFCC80', 'technology': '#FFCC80',
+    'body parts': '#FFCC80', 'health': '#FFCC80', 'school and work': '#FFCC80',
+    'outside': '#FFCC80', 'toys and games': '#FFCC80', 'sports and hobbies': '#FFCC80',
+    'tools and hardware': '#FFCC80', 'vehicles and transportation': '#FFCC80',
+    'money and shopping': '#FFCC80', 'science': '#FFCC80', 'imaginary': '#FFCC80',
+    'movies': '#FFCC80', 'tv shows': '#FFCC80', 'music': '#FFCC80', 'books': '#FFCC80',
+    'pets': '#FFCC80', 'birds': '#FFCC80', 'fish': '#FFCC80', 'insects': '#FFCC80',
+    'reptiles': '#FFCC80', 'dinosaurs': '#FFCC80', 'wild animals': '#FFCC80',
+}
+
+def _apply_fitzgerald_menu_colors(buttons: List[Dict]) -> None:
+    """Recursively apply Fitzgerald background colors to menu buttons by prompt_category or label."""
+    for btn in buttons or []:
+        if not isinstance(btn, dict):
+            continue
+        cat = str(btn.get('prompt_category') or '').strip().lower()
+        color = _FITZGERALD_MENU_COLORS.get(cat)
+        if not color:
+            label = str(btn.get('label') or '').strip().lower()
+            color = _FITZGERALD_MENU_LABEL_OVERRIDES.get(label)
+        if color:
+            btn['background_color'] = color
+        _apply_fitzgerald_menu_colors(btn.get('children') or [])
+
 def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_pages: bool = False) -> Dict:
     """Create a comprehensive default tap navigation configuration based on production template"""
     from datetime import datetime
@@ -28814,7 +28928,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28833,7 +28947,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28852,7 +28966,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28871,7 +28985,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28890,7 +29004,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28909,7 +29023,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28928,7 +29042,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28947,7 +29061,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28966,7 +29080,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -28985,7 +29099,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29004,7 +29118,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29023,7 +29137,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29042,7 +29156,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29061,7 +29175,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29080,7 +29194,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29099,7 +29213,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 }
             ],
@@ -29157,7 +29271,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29176,7 +29290,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29195,7 +29309,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29214,7 +29328,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29233,7 +29347,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29252,7 +29366,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29271,7 +29385,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29290,7 +29404,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29309,7 +29423,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29328,7 +29442,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29347,7 +29461,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29366,7 +29480,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29385,7 +29499,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 }
             ],
@@ -29424,7 +29538,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29443,7 +29557,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29462,7 +29576,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29481,7 +29595,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29500,7 +29614,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29518,7 +29632,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "image_url": None,
                     "prompt_examples": None,
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None,
                     "children": [
                         {
@@ -29528,7 +29642,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_mcdonalds", "speech_text": None,
                             "static_options": None, "label": "McDonald's", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29537,7 +29651,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_chickfila", "speech_text": None,
                             "static_options": None, "label": "Chick-fil-A", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29546,7 +29660,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_tacobell", "speech_text": None,
                             "static_options": None, "label": "Taco Bell", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29555,7 +29669,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_subway", "speech_text": None,
                             "static_options": None, "label": "Subway", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29564,7 +29678,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_pizza", "speech_text": None,
                             "static_options": None, "label": "Pizza", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29573,7 +29687,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_italian", "speech_text": None,
                             "static_options": None, "label": "Italian", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29582,7 +29696,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_chinese", "speech_text": None,
                             "static_options": None, "label": "Chinese", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29591,7 +29705,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_mexican", "speech_text": None,
                             "static_options": None, "label": "Mexican", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29600,7 +29714,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_japanese", "speech_text": None,
                             "static_options": None, "label": "Japanese", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         },
                         {
                             "words_prompt": None, "special_function": None, "custom_audio_file": None,
@@ -29609,7 +29723,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                             "prompt_category": "food_restaurant_american", "speech_text": None,
                             "static_options": None, "label": "American", "image_url": None,
                             "prompt_examples": None, "children": [], "hidden": False,
-                            "background_color": "#ffffff", "prompt_topic": None
+                            "background_color": "#FFFFFF", "prompt_topic": None
                         }
                     ]
                 }
@@ -29649,7 +29763,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29668,7 +29782,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
             ],
@@ -29764,7 +29878,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29783,7 +29897,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29802,7 +29916,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29821,7 +29935,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29840,7 +29954,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29859,7 +29973,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29878,7 +29992,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 }
             ],
@@ -29917,7 +30031,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29936,7 +30050,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29955,7 +30069,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 },
                 {
@@ -29974,12 +30088,50 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "prompt_examples": None,
                     "children": [],
                     "hidden": False,
-                    "background_color": "#ffffff",
+                    "background_color": "#FFFFFF",
                     "prompt_topic": None
                 }
             ],
             "prompt_topic": None,
             "background_color": "#ffffff"
+        },
+        {
+            "text_color": "#000000",
+            "special_function": None,
+            "custom_audio_file": None,
+            "words_prompt": None,
+            "id": "other_words_btn",
+            "prompt_exclusions": None,
+            "speech_text": None,
+            "prompt_category": "other_words",
+            "llm_prompt": None,
+            "static_options": None,
+            "label": "Other Words",
+            "image_url": None,
+            "prompt_examples": None,
+            "children": [],
+            "hidden": False,
+            "prompt_topic": None,
+            "background_color": "#FFFFFF"
+        },
+        {
+            "text_color": "#000000",
+            "special_function": "location_picker",
+            "custom_audio_file": None,
+            "words_prompt": None,
+            "id": "location_btn",
+            "prompt_exclusions": None,
+            "speech_text": None,
+            "prompt_category": None,
+            "llm_prompt": None,
+            "static_options": None,
+            "label": "Location",
+            "image_url": None,
+            "prompt_examples": None,
+            "hidden": False,
+            "children": [],
+            "prompt_topic": None,
+            "background_color": "#FFFFFF"
         },
         {
             "text_color": "#000000",
@@ -29998,7 +30150,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
             "hidden": False,
             "children": [],
             "prompt_topic": None,
-            "background_color": "#ffffff"
+            "background_color": "#FFFFFF"
         },
         {
             "text_color": "#000000",
@@ -30017,7 +30169,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
             "hidden": False,
             "children": [],
             "prompt_topic": None,
-            "background_color": "#ffffff"
+            "background_color": "#FFFFFF"
         }
     ],
     "name": "My Navigation"
@@ -30029,7 +30181,7 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
 
     config, _ = normalize_compose_tap_config(config)
     config, _ = ensure_tap_boards_structure(config, use_hybrid_pages=use_hybrid_pages)
-    
+
     return config
 
 
@@ -30094,6 +30246,12 @@ async def get_tap_interface_config(
 
         config_response = dict(config_data)
         config_response['buttons'] = compose_legacy_buttons_from_boards_menu(config_data)
+        config_response['bravoAssistEnabled'] = bool(settings.get('bravoAssistEnabled', False))
+        fitzgerald_enabled = bool(settings.get('fitzgeraldColorCodingEnabled', False))
+        config_response['fitzgeraldColorCodingEnabled'] = fitzgerald_enabled
+        # Apply Fitzgerald colors to boards_menu only when the global setting is on.
+        if fitzgerald_enabled:
+            _apply_fitzgerald_menu_colors(config_response.get('boards_menu') or [])
         _rewrite_image_urls(config_response)
         return JSONResponse(content=config_response)
     except Exception as e:
@@ -30258,6 +30416,32 @@ async def get_tap_boards_menu_config(
         boards_menu = config_data.get('boards_menu') if isinstance(config_data.get('boards_menu'), list) else []
         board_settings = config_data.get('board_settings') if isinstance(config_data.get('board_settings'), dict) else {}
 
+        # Repair pass: re-link location board children whose board_id was previously stripped
+        location_boards_by_label = {
+            str(b.get('label') or '').strip().lower(): b.get('id')
+            for b in boards
+            if isinstance(b, dict) and str(b.get('board_type') or '') == 'location' and b.get('id')
+        }
+        menu_repaired = False
+        def _repair_location_children(items: list) -> None:
+            nonlocal menu_repaired
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                if item.get('special_function') == 'location_picker' and isinstance(item.get('children'), list):
+                    for child in item['children']:
+                        if isinstance(child, dict) and not child.get('board_id'):
+                            match_id = location_boards_by_label.get(str(child.get('label') or '').strip().lower())
+                            if match_id:
+                                child['board_id'] = match_id
+                                menu_repaired = True
+                if isinstance(item.get('children'), list):
+                    _repair_location_children(item['children'])
+        _repair_location_children(boards_menu)
+        if menu_repaired:
+            config_data['boards_menu'] = boards_menu
+            await save_tap_nav_config(account_id, aac_user_id, config_data)
+
         boards_menu_sorted = sort_boards_menu_tree(boards_menu)
 
         return JSONResponse(content={
@@ -30382,12 +30566,13 @@ async def list_tap_boards(
 
         # Backfill pool buttons for any static boards that are missing them.
         # This auto-repairs boards created before the pool-assignment feature.
-        tap_words_rows   = int(settings.get('tapWordsRows',   4) or 4)
-        grid_cols        = int(settings.get('gridColumns',    6) or 6)
-        tap_dynamic_rows = int(settings.get('tapDynamicRows', 0) or 0)
-        static_rows      = max(0, tap_words_rows - tap_dynamic_rows)
-        default_action   = 'use_ai' if settings.get('useBravoBuild') else (str(settings.get('defaultButtonAction') or 'do_nothing').strip() or 'do_nothing')
-        pool_backfilled  = False
+        tap_words_rows        = int(settings.get('tapWordsRows',   4) or 4)
+        grid_cols             = int(settings.get('gridColumns',    6) or 6)
+        tap_dynamic_rows      = int(settings.get('tapDynamicRows', 0) or 0)
+        static_rows           = max(0, tap_words_rows - tap_dynamic_rows)
+        default_action        = 'use_ai' if settings.get('useBravoBuild') else (str(settings.get('defaultButtonAction') or 'do_nothing').strip() or 'do_nothing')
+        _fitz_enabled_backfill = bool(settings.get('fitzgeraldColorCodingEnabled', False))
+        pool_backfilled       = False
         for board in (config_data.get('boards') or []):
             if not isinstance(board, dict) or board.get('board_type') != 'static':
                 continue
@@ -30398,6 +30583,7 @@ async def list_tap_boards(
                 pool = CATEGORY_STATIC_POOLS.get(_pool_key(str(board.get('label') or '')), [])
             if not pool:
                 continue
+            pool_backfilled = True
             max_on_page = static_rows * grid_cols
             # Skip if the board has any manually placed custom buttons (no pool_index, but has
             # row/col assigned). This means the admin has customized the board and we must not
@@ -30427,13 +30613,15 @@ async def list_tap_boards(
                 for b in pool_btns
                 if isinstance(b, dict) and b.get('pool_index') is not None
             }
+            _bpk2 = _pool_key(str(board.get('prompt_category') or '')) or _pool_key(str(board.get('label') or ''))
             new_buttons = []
             for idx, word in enumerate(pool):
-                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action)
+                fitz_hex = _get_fitz_hex_for_pool_word(word, _bpk2) if _fitz_enabled_backfill else None
+                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action, fitz_hex=fitz_hex)
                 existing = existing_by_pool_idx.get(idx)
                 if existing:
-                    for preserve in ('image_url', 'custom_audio_file', 'background_color', 'text_color',
-                                     'after_selection', 'target_board_id'):
+                    for preserve in ('image_url', 'custom_audio_file', 'text_color',
+                                     'after_selection', 'target_board_id', 'fitzgeraldColor'):
                         if existing.get(preserve) is not None:
                             btn[preserve] = existing[preserve]
                 new_buttons.append(btn)
@@ -30543,6 +30731,47 @@ async def create_tap_board(
         if payload.set_as_home:
             board_settings['home_board_id'] = board_id
         config_data['board_settings'] = board_settings
+
+        # If this is a location board, auto-add it as a child of the Location menu item
+        if str(board.get('board_type') or '') == 'location':
+            boards_menu = config_data.get('boards_menu') if isinstance(config_data.get('boards_menu'), list) else []
+            logging.info(f"[locBoard] Creating location board '{board_id}'. boards_menu has {len(boards_menu)} items. IDs: {[i.get('id') for i in boards_menu if isinstance(i, dict)]}")
+            new_menu_child = {
+                'id': f'menu_{board_id}',
+                'label': board.get('label', board_id),
+                'board_id': board_id,
+                'source': 'custom',
+                'source_button_id': None,
+                'sort_order': 999,
+                'hidden': False,
+                'image_url': None,
+                'speech_text': None,
+                'custom_audio_file': None,
+                'background_color': '#90CAF9',
+                'text_color': '#000000',
+                'special_function': None,
+                'children': [],
+            }
+            location_item = next(
+                (item for item in boards_menu
+                 if isinstance(item, dict) and (
+                     item.get('id') == 'location_btn' or
+                     item.get('special_function') == 'location_picker' or
+                     str(item.get('label') or '').strip().lower() == 'location'
+                 )),
+                None
+            )
+            logging.info(f"[locBoard] Location menu item found: {location_item.get('id') if location_item else 'NOT FOUND'}")
+            if location_item is not None:
+                if not isinstance(location_item.get('children'), list):
+                    location_item['children'] = []
+                location_item['children'].append(new_menu_child)
+                logging.info(f"[locBoard] Added '{board_id}' as child of Location menu. Children now: {len(location_item['children'])}")
+            else:
+                boards_menu.append(new_menu_child)
+                logging.info(f"[locBoard] No Location parent found — added '{board_id}' as root menu item")
+            config_data['boards_menu'] = boards_menu
+
         config_data['updated_at'] = dt.now().isoformat()
 
         success = await save_tap_nav_config(account_id, aac_user_id, config_data)
@@ -30616,6 +30845,50 @@ async def update_tap_board(
         raise
     except Exception as e:
         logging.error(f"Error updating tap board {board_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/tap-interface/location-boards/{board_id}/activate")
+async def activate_location_board(
+    board_id: str,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """Activate a location board: update current_state from the board's location fields."""
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+    try:
+        config_data = await load_tap_nav_config(account_id, aac_user_id)
+        if not config_data:
+            raise HTTPException(status_code=404, detail="Board config not found")
+        boards = config_data.get("boards") if isinstance(config_data.get("boards"), list) else []
+        board = next((b for b in boards if isinstance(b, dict) and str(b.get("id") or "") == board_id), None)
+        if not board:
+            raise HTTPException(status_code=404, detail="Board not found")
+        location = str(board.get("location_name") or "").strip()
+        people = str(board.get("people_present") or "").strip()
+        activity = str(board.get("activity") or "").strip()
+        if not any([location, people, activity]):
+            return JSONResponse(content={"success": True, "message": "No location fields to update"})
+        current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT) or {}
+        updates = []
+        if location:
+            current_state["location"] = location
+            updates.append(f"Location: \"{location}\"")
+        if people:
+            current_state["people"] = people
+            updates.append(f"People: \"{people}\"")
+        if activity:
+            current_state["activity"] = activity
+            updates.append(f"Activity: \"{activity}\"")
+        from datetime import datetime as _dt_loc, timezone as _tz_loc
+        current_state["saved_at"] = _dt_loc.now(_tz_loc.utc).isoformat()
+        await save_firestore_document(account_id, aac_user_id, "info/current_state", current_state)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return JSONResponse(content={"success": True, "message": f"Location updated: {', '.join(updates)}"})
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Error activating location board {board_id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -35616,6 +35889,1101 @@ async def delete_approved_fact_endpoint(
     await save_chat_derived_narrative(account_id, aac_user_id, narrative)
     await cache_manager.invalidate_cache(account_id, aac_user_id)
     return {"success": True, "deleted": deleted}
+
+
+# ─── Bravo Assist ───────────────────────────────────────────────────────────
+
+class BravoAssistProcessRequest(BaseModel):
+    command: str = Field(..., min_length=1, max_length=1000)
+    answers: Optional[Dict[str, str]] = None
+
+class BravoAssistExecuteRequest(BaseModel):
+    operation_type: str
+    params: Dict[str, Any]
+    answers: Optional[Dict[str, str]] = None
+
+
+_BRAVO_ASSIST_APP_KNOWLEDGE = """
+=== BRAVO AAC APPLICATION — COMPLETE KNOWLEDGE BASE FOR BRAVO ASSIST ===
+
+WHAT IS BRAVO:
+Bravo is an AAC (Augmentative and Alternative Communication) application used by people with
+communication disabilities (non-verbal or limited verbal). The AAC user selects pre-written
+buttons to communicate — the app speaks the selected text aloud to communication partners.
+Admins (caregivers, therapists, parents) configure the app on behalf of the AAC user.
+
+─── INTERFACE MODES ───────────────────────────────────────────────────────────────────────
+Two interface modes are supported:
+1. TAP SCREEN (tap_interface): The AAC user touches buttons directly on a grid. Used on
+   tablets and touchscreens. Supports a build bar for composing multi-word sentences.
+2. AUDITORY SCANNING: The app reads button labels aloud one-by-one. The user presses a
+   physical switch (or taps) to select the highlighted button. Used when direct touch is
+   not possible. The scan delay controls how long each button is highlighted before moving.
+
+─── PAGES AND BUTTONS ────────────────────────────────────────────────────────────────────
+The app is organized into PAGES. Each page contains a grid of BUTTONS.
+
+BUTTON TYPES:
+- Static buttons: Tapping speaks a fixed phrase (speechPhrase). No LLM involved.
+  Example: "I'm hungry", "Thank you", "Let's go!"
+- LLM buttons: Tapping calls the AI to generate a list of communication options for the
+  user to choose from. The LLMQuery field contains the AI prompt. The queryType controls
+  the kind of generation (standard, followup, etc.).
+  Example: A "Talk About Sports" button whose LLMQuery generates 10 sports conversation starters.
+- Navigation buttons: Tapping navigates to another page (targetPage field).
+  Example: A "Food" button that takes the user to a food-specific page.
+- Combination: A button can navigate AND have an LLMQuery (navigates first, then generates).
+
+POOL PAGES:
+A "pool page" is a shared page of LLM-generated options. When the LLM generates new options
+for any LLM button, those options also fill the pool page, letting the user browse all recent
+AI suggestions in one place. Pool pages are marked with isPoolPage: true.
+
+PAGE TYPES:
+- static: All buttons have fixed text (speechPhrase). No AI generation.
+- dynamic: Buttons trigger LLM generation when tapped.
+- hybrid: A mix of static rows (fixed phrases) and dynamic rows (AI-generated options).
+
+─── USER NARRATIVE ────────────────────────────────────────────────────────────────────────
+The User Narrative (stored in info/user_narrative, field "narrative") is free-form text
+written by the admin describing the AAC user. It is included in EVERY LLM call and directly
+personalizes AI-generated button options. Good narratives include:
+- The user's name, age, and communication background
+- Interests, hobbies, favorite topics, foods, activities
+- Family members (names, relationships)
+- School or work context
+- Medical considerations that affect communication
+- Personality and communication style
+
+The narrative is a plain paragraph — not a structured list. When the admin asks to "add
+something to the user profile" or "update the user narrative", they mean appending to or
+editing this free-form text. The existing narrative text must be read first so the addition
+fits naturally with what's already there.
+
+─── CURRENT STATE ─────────────────────────────────────────────────────────────────────────
+Current State (stored in info/current_state) is updated frequently by the admin when the
+user's context changes. It has three key fields:
+- location: Where the user currently is (e.g., "Home", "School", "Doctor's Office", "Park")
+- people: Who is present with the user (e.g., "Mom and Dad", "Teacher Ms. Johnson")
+- activity: What the user is doing (e.g., "Having lunch", "Watching football", "Free play")
+
+Current State is included in every LLM call as "delta context" (not cached), so changing it
+immediately affects what AI-generated options the app produces.
+
+─── DIARY ENTRIES ─────────────────────────────────────────────────────────────────────────
+Diary entries are dated notes about the user's experiences (stored per-date). They are
+included in LLM calls to give the AI context about recent events, helping it generate
+relevant, timely communication options. Example: "Visited grandma today. Had pizza."
+
+─── KEY SETTINGS ──────────────────────────────────────────────────────────────────────────
+- wakeWordInterjection + wakeWordName: The two-part phrase to activate voice Q&A (e.g.,
+  "Hey" + "Bravo" → say "Hey Bravo" to activate). The partner speaks a question; the app
+  generates answer options for the AAC user. Changing these changes what phrase the partner says.
+- vocabularyLevel: emergent | functional | developing | proficient. Controls vocabulary
+  complexity of AI-generated options. emergent = very simple 1-3 word phrases; proficient =
+  complex, age-appropriate language.
+- LLMOptions: Number of options the AI generates per LLM button tap (default 10, range 1-50).
+  More options = more choices but more screen space needed.
+- gridColumns: Number of columns in the scan grid (2-18). More columns = more buttons visible
+  but smaller buttons.
+- interfaceMode: "tap" or "auditory". Changing this affects which interface the user sees.
+- scanDelay: Milliseconds between scan highlights in auditory scanning mode (500-10000ms).
+  Shorter = faster scanning for experienced users.
+- enableMoodSelection: When true, a mood picker screen appears at session start to let the
+  user indicate their mood, which then influences AI option tone.
+- bravoAssistEnabled: Enables this Bravo Assist voice command feature (default off).
+
+─── HOW AI PERSONALIZATION WORKS ──────────────────────────────────────────────────────────
+Every LLM button tap sends two layers of context to the AI:
+1. BASE CACHE (cached, shared across calls): System instructions + user narrative +
+   friends/family data + settings. Cached for 1+ hours — this is why narrative changes
+   require a cache invalidation to take effect immediately.
+2. DELTA CONTEXT (non-cached, sent fresh each call): Current location, people present,
+   activity, current mood, and recent diary entries.
+
+The AI generates options that are contextually appropriate for WHERE the user is, WHO is
+present, WHAT they're doing, and WHO they are (from the narrative).
+
+─── ADMIN PAGES AND BUTTONS EDITING ───────────────────────────────────────────────────────
+Admins can create pages, add buttons, rename buttons, hide buttons, change button types,
+and set LLM queries. When creating a new page for a topic (e.g., "Daily Routine"), the
+appropriate button type depends on the topic:
+- Topics with predictable, fixed phrases → static buttons
+- Topics where variety and context matter → LLM buttons with a relevant queryType
+- Navigation hubs → navigation buttons pointing to sub-pages
+
+─── SUPPORTED BRAVO ASSIST OPERATIONS ─────────────────────────────────────────────────────
+1. create_location_page: Create a new Location page for a specific place, people, and activity.
+   Use when admin says things like: "add a location page for home", "create a location for the park with Mom",
+   "add a new location", "create a location page", "update location", "change location".
+
+2. update_narrative: Add or modify text in the user's profile narrative.
+   Use when admin says things like: "add to the user profile", "update the user narrative",
+   "Bobby likes chocolate", "add that she loves swimming".
+   The fact text should be written as a natural sentence that fits in a narrative paragraph.
+
+3. add_diary_entry: Add a dated diary note.
+   Use when admin says things like: "add diary entry", "log that we went to the zoo today",
+   "record that Bobby had a great day at school".
+
+4. create_page: Create a new communication page with AI-generated buttons.
+   Use when admin says things like: "create a page for daily routine", "add a new page about
+   sports", "make a page for restaurant communication".
+
+5. add_button: Add a single static button to an existing page.
+   Use when admin says things like: "add a button that says I want water to the food page",
+   "add 'I love you Mom' to the home page".
+
+6. update_button: Rename or hide an existing button.
+   Use when admin says things like: "rename the button 'I'm hungry' to 'I want food'",
+   "hide the button 'Let's go' on the home page".
+=== END OF KNOWLEDGE BASE ===
+"""
+
+
+@app.post("/api/bravo-assist/process")
+async def bravo_assist_process(
+    request_data: BravoAssistProcessRequest,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)],
+):
+    """Parse a voice command into a structured operation and return any clarifying questions."""
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    settings = await load_settings_from_file(account_id, aac_user_id)
+    if not settings.get("bravoAssistEnabled", False):
+        raise HTTPException(status_code=403, detail="Bravo Assist is not enabled.")
+
+    command = request_data.command.strip()
+    answers = request_data.answers or {}
+
+    # Load rich context in parallel
+    current_state_task = load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT)
+    user_narrative_task = load_firestore_document(account_id, aac_user_id, "info/user_narrative", {})
+    pages_task = load_pages_from_file(account_id, aac_user_id)
+    current_state, user_narrative_doc, pages_data = await asyncio.gather(
+        current_state_task, user_narrative_task, pages_task
+    )
+
+    current_state = current_state or {}
+    user_narrative_text = (user_narrative_doc or {}).get("narrative", "").strip()
+
+    # Build a compact pages summary (name + button count + type)
+    pages_summary_lines = []
+    for p in (pages_data or [])[:40]:
+        name = p.get("name", "")
+        ptype = p.get("type", "static")
+        btn_count = len(p.get("buttons", []))
+        if name:
+            pages_summary_lines.append(f'  - "{name}" ({ptype}, {btn_count} buttons)')
+    pages_summary = "\n".join(pages_summary_lines) if pages_summary_lines else "  (no pages yet)"
+
+    answers_text = ""
+    if answers:
+        answers_text = "\n\nAnswers to clarifying questions already provided:\n" + "\n".join(
+            f"Q: {q}\nA: {a}" for q, a in answers.items()
+        )
+
+    prompt = f"""{_BRAVO_ASSIST_APP_KNOWLEDGE}
+
+=== CURRENT USER CONFIGURATION ===
+Location: {current_state.get("location") or "not set"}
+People present: {current_state.get("people") or "not set"}
+Activity: {current_state.get("activity") or "not set"}
+Vocabulary level: {settings.get("vocabularyLevel", "functional")}
+Interface mode: {"Tap Screen" if settings.get("useTapInterface") else "Auditory Scanning"}
+LLM options per tap: {settings.get("LLMOptions", 10)}
+Wake word: {settings.get("wakeWordInterjection", "Hey")} {settings.get("wakeWordName", "Bravo")}
+
+Current user narrative:
+{user_narrative_text or "(no narrative entered yet)"}
+
+Existing pages:
+{pages_summary}
+
+=== ADMIN VOICE COMMAND ===
+"{command}"{answers_text}
+
+=== YOUR TASK ===
+CRITICAL RULE: The NEW VALUE must come ONLY from the admin's voice command above. NEVER use
+any value from the "Current user narrative", "Location", "People present", or any other existing
+configuration shown above as the new value to set. The existing configuration is shown for
+context only — to understand what already exists, NOT to supply new values.
+
+STEP 1 — INTERPRET the command and map it to the correct operation_type. The admin may describe
+the operation in many different ways — your job is to understand the intent, NOT repeat the words.
+Supported operations and example phrases that map to them:
+- "update_narrative": update user info, add something about the user, change the user profile, tell you about the user, add a fact
+- "add_family_friend": add a friend, add a family member, add a person, add someone, add mom/dad/sister/brother, new contact
+- "add_diary_entry": add a diary entry, log something, record an event, write in the diary
+- "create_location_page": create a location, add a location, new location page, make a page for home/school/park
+- "create_page": create a new page, add a page, make a page (when NOT about a location)
+- "add_button": add a button, add an option, add a word
+- "update_button": change a button, rename a button, hide a button, update a button
+- "change_buttons_per_row": change buttons per row, change columns, change how many buttons across, change number of buttons (when NOT about rows), change grid width
+- "change_rows": change the number of rows, change how many rows, change grid height (ONLY when explicitly about rows — not buttons)
+- "unknown": anything that does NOT clearly match one of the operations above
+
+If the command does not match any supported operation, use operation_type "unknown".
+
+STEP 2 — Extract params for ONLY that operation. The new value MUST be explicitly stated in
+the command. If it is NOT explicitly stated, leave the param empty and go to STEP 3.
+- create_location_page: {{"page_name": "...", "location_name": "...", "people_present": "...", "activity": "...", "max_options": 30}}
+- update_narrative: {{"fact": "..."}}
+- add_family_friend: {{"name": "...", "relationship": "...", "about": "...", "birthday": "MM-DD or empty", "email": "... or empty"}}
+- add_diary_entry: {{"date": "YYYY-MM-DD", "entry": "..."}}
+- create_page: {{"page_name": "...", "description": "...", "button_count": 10}}
+- add_button: {{"page_name": "...", "button_text": "..."}}
+- update_button: {{"page_name": "...", "button_text": "...", "field": "text"|"hidden", "value": "..."}}
+- change_buttons_per_row: {{"value": <number>}}
+- change_rows: {{"value": <number>}}
+
+STEP 3 — If the value/content is missing from the command, ask for it using EXACTLY these questions:
+- create_location_page (no page name): "What should the new Location page be called?"
+- create_location_page (no location_name): "What is the location? For example, home, school, or the park."
+- create_location_page (no people_present): "Who will be present at this location?"
+- create_location_page (no activity): "What activity will be taking place?"
+- create_location_page (no max_options): "How many options should be generated for this page?"
+- update_narrative (no new content stated): "What would you like to add to the User Narrative?"
+- add_family_friend (no name): "What is the person's name?"
+- add_family_friend (no relationship): "What is their relationship to the user? For example, mom, friend, teacher, or therapist."
+- add_family_friend (no about): "Tell me a little about this person — their interests, background, or anything helpful."
+- add_diary_entry (no entry text): "What would you like to record in the diary?"
+- create_page (no page name): "What should the new page be called?"
+- add_button (no button text): "What should the button say?"
+- update_button (no new value): "What should the button be changed to?"
+- change_buttons_per_row (no value): "How many buttons per row? For example, say eight buttons or ten buttons."
+- change_rows (no value): "How many rows? For example, say five rows or three rows."
+If the value IS explicitly in the command, do NOT ask. Max 1 question at a time.
+For add_family_friend, birthday and email are optional — do NOT ask for them unless the admin volunteers the info.
+
+The "summary" field must be a natural-language restatement of what YOU understood (not a repeat of the command).
+Examples:
+  command "add a friend" → summary "Add a new person to the Family & Friends list"
+  command "I want to update info about the user" → summary "Update the User Narrative"
+  command "remove all the buttons" → summary "I'm sorry, I do not know how to do that yet"
+For operation_type "unknown", always set summary to "I'm sorry, I do not know how to do that yet."
+
+Respond ONLY with valid JSON:
+{{
+  "operation_type": "<operation>",
+  "params": {{}},
+  "clarifying_questions": [],
+  "summary": "<natural-language restatement of what will be done>"
+}}"""
+
+    raw = await _generate_gemini_content_with_fallback(
+        prompt_text=prompt,
+        generation_config={"temperature": 0.1, "max_output_tokens": 1024},
+        account_id=account_id,
+        aac_user_id=aac_user_id,
+    )
+
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.split("\n")
+        cleaned = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+
+    try:
+        result = json.loads(cleaned)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=500, detail="Failed to parse LLM response as JSON.")
+
+    return {
+        "operation_type": result.get("operation_type", "unknown"),
+        "params": result.get("params", {}),
+        "clarifying_questions": result.get("clarifying_questions", []),
+        "summary": result.get("summary", ""),
+    }
+
+
+@app.post("/api/bravo-assist/execute")
+async def bravo_assist_execute(
+    request_data: BravoAssistExecuteRequest,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)],
+):
+    """Execute a confirmed Bravo Assist operation."""
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    settings = await load_settings_from_file(account_id, aac_user_id)
+    if not settings.get("bravoAssistEnabled", False):
+        raise HTTPException(status_code=403, detail="Bravo Assist is not enabled.")
+
+    op = request_data.operation_type
+    params = request_data.params
+
+    if op == "create_location_page":
+        page_name = params.get("page_name", "").strip()
+        location_name = params.get("location_name", "").strip()
+        people_present = params.get("people_present", "").strip()
+        activity = params.get("activity", "").strip()
+        max_options = int(params.get("max_options", 30))
+        if not page_name:
+            raise HTTPException(status_code=400, detail="page_name is required.")
+        if not location_name:
+            raise HTTPException(status_code=400, detail="location_name is required.")
+
+        llm_settings = await load_settings_from_file(account_id, aac_user_id)
+        vocab_level = llm_settings.get("vocabularyLevel", "functional")
+        button_count = min(max(max_options, 10), 100)
+
+        location_prompt = f"""Generate exactly {button_count} AAC button labels for a communication board about this location.
+Location: {location_name}
+{f"People present: {people_present}" if people_present else ""}
+{f"Activity: {activity}" if activity else ""}
+Vocabulary level: {vocab_level}
+
+Include a MIX of all three types — spread them roughly evenly:
+1. SINGLE WORDS or short noun phrases (1-2 words): specific things, people, or places at this location.
+   Examples for Disneyland: "Castle", "Mickey Mouse", "roller coaster", "parade", "churro", "fireworks"
+2. ACTION WORDS or short verb phrases (1-3 words): things to do or request.
+   Examples for Disneyland: "go on ride", "take photo", "eat", "wait", "buy souvenir"
+3. FULL PHRASES or sentences (3-6 words): conversational things the user would actually say.
+   Examples for Disneyland: "I want to go on a ride", "I'm hungry", "Let's watch the parade", "That was so fun!"
+
+Rules:
+- Natural to say aloud
+- Relevant to the specific location, people, and activity above
+- No duplicates
+- Do NOT force first-person on single words or short nouns — just the concept (e.g. "churro", not "I want a churro")
+
+Respond with ONLY a JSON array of strings, e.g.: ["Castle", "go on ride", "I'm hungry", "Mickey Mouse", "That was amazing!"]"""
+
+        raw_buttons = await _generate_gemini_content_with_fallback(
+            prompt_text=location_prompt,
+            generation_config={"temperature": 0.7, "max_output_tokens": 2048},
+            account_id=account_id,
+            aac_user_id=aac_user_id,
+        )
+        cleaned_buttons = raw_buttons.strip()
+        if cleaned_buttons.startswith("```"):
+            lines = cleaned_buttons.split("\n")
+            cleaned_buttons = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+        try:
+            import re as _re2
+            m = _re2.search(r'\[.*\]', cleaned_buttons, _re2.DOTALL)
+            button_labels = json.loads(m.group(0)) if m else []
+            if not isinstance(button_labels, list):
+                button_labels = []
+        except (json.JSONDecodeError, AttributeError):
+            button_labels = []
+
+        import uuid as _uuid2
+        import math as _math
+        per_row = 8
+        grid_rows = int(llm_settings.get("tapWordsRows", 5))
+        dynamic_rows = 1
+        static_rows = max(0, grid_rows - dynamic_rows)
+        max_first_page = static_rows * per_row
+
+        # Classify buttons with Fitzgerald colors via LLM
+        fitz_colors: Dict[str, str] = {}
+        try:
+            numbered_for_fitz = "\n".join(
+                f'{i+1}. id="loc_{i}" text="{label}"'
+                for i, label in enumerate(button_labels[:button_count])
+            )
+            fitz_prompt = f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
+
+Classify each word/phrase into EXACTLY ONE of these color categories (Modified Fitzgerald Key):
+- yellow   → pronouns (I, me, you, he, she, it, they, we, my, your, his, her, our, their, mine, etc.)
+- green    → verbs and action words (go, eat, want, like, do, is, am, are, have, feel, play, make, etc.)
+- orange   → nouns: specific people, places, objects, things (mom, school, ball, food, dog, home, pill, bandage, etc.)
+- blue     → adjectives and descriptors (big, happy, fast, good, hot, cold, sad, tired, hungry, etc.)
+- pink     → social words, greetings, expressions, prepositions (please, thank you, hello, in, on, at, with, to, for, etc.)
+- white    → conjunctions and determiners (and, but, or, because, the, a, an, this, that, some, etc.)
+- purple   → question words (what, where, who, when, why, how, which, whose, etc.)
+- red      → emergency words, negation, important safety (no, not, stop, danger, help!, call 911, don't, never, emergency, fire, can't breathe, etc.)
+- none     → cannot be classified
+
+CRITICAL RULE for multi-word phrases: Classify by the SEMANTICALLY DOMINANT word, not the first word.
+- Skip leading pronouns (I, we, you): "I feel" → green (feel=verb), "I am happy" → blue (happy=adjective)
+- Skip leading prepositions (to, for, with): "to go" → green (go=verb)
+- Exception: The single letter "I" alone is always yellow.
+- Medical supplies/equipment are always orange (nouns): pill, bandage, ice pack, thermometer, inhaler, etc.
+
+Buttons to classify:
+{numbered_for_fitz}
+
+Respond with ONLY a valid JSON array: [{{"id": "<id>", "color": "<color>"}}]"""
+            fitz_raw = await _generate_gemini_content_with_fallback(
+                prompt_text=fitz_prompt,
+                generation_config={"temperature": 0.1},
+                account_id=account_id,
+                aac_user_id=aac_user_id,
+            )
+            fitz_raw = fitz_raw.strip()
+            if fitz_raw.startswith("```"):
+                lines = fitz_raw.split("\n")
+                fitz_raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:]).strip()
+            start_idx = fitz_raw.find('[')
+            if start_idx != -1:
+                import json as _json
+                fitz_results, _ = _json.JSONDecoder().raw_decode(fitz_raw, start_idx)
+                _FITZ_HEX = {'yellow': '#FFF176', 'green': '#A5D6A7', 'orange': '#FFCC80',
+                              'blue': '#90CAF9', 'pink': '#F8BBD0', 'white': '#F5F5F5',
+                              'purple': '#CE93D8', 'red': '#EF5350'}
+                for item in fitz_results:
+                    fitz_colors[item.get('id', '')] = _FITZ_HEX.get(item.get('color', ''), '#FFFFFF')
+        except Exception as _fe:
+            logging.warning(f"Bravo Assist fitz color error: {_fe}")
+
+        buttons = []
+        for i, label in enumerate(button_labels[:button_count]):
+            is_overflow = i >= max_first_page
+            bg = fitz_colors.get(f"loc_{i}", '#FFFFFF')
+            buttons.append({
+                "id": f"loc_btn_{_uuid2.uuid4().hex[:8]}_{i}",
+                "label": label,
+                "text": label,
+                "row": None if is_overflow else i // per_row,
+                "col": None if is_overflow else i % per_row,
+                "pool_index": i if is_overflow else None,
+                "after_selection": "do_nothing",
+                "action_type": "announce",
+                "background_color": bg,
+                "text_color": "#000000",
+                "image_url": None,
+                "target_board_id": None,
+                "hidden": False,
+                "fitzgeraldColor": bg,
+            })
+
+        llm_prompt = f"Generate words and phrases for AAC communication at {location_name}{' with ' + people_present if people_present else ''}{' while ' + activity if activity else ''}. Focus on vocabulary relevant to this specific context."
+        board_payload = {
+            "label": page_name,
+            "board_type": "location",
+            "owner_scope": "user",
+            "hidden": False,
+            "llm_prompt": llm_prompt,
+            "prompt_topic": page_name,
+            "fitzgeraldColorCoding": False,
+            "dynamic_rows": 1,
+            "buttons": buttons,
+            "location_name": location_name,
+            "people_present": people_present or None,
+            "activity": activity or None,
+            "language_override": None,
+            "location_exclusions": None,
+            "max_location_options": button_count,
+        }
+
+        config_data = await load_tap_nav_config(account_id, aac_user_id) or {}
+
+        import time as _time2
+        board_id = f"board_{page_name.lower().replace(' ', '_')}_{int(_time2.time())}"
+        normalized = _normalize_board_payload(board_payload, board_id)
+        boards = config_data.get("boards", [])
+        boards.append(normalized)
+        config_data["boards"] = boards
+
+        # Place under Location menu (same logic as create_tap_board endpoint)
+        boards_menu = config_data.get("boards_menu", [])
+        location_parent = next(
+            (item for item in boards_menu
+             if item.get("id") == "location_btn"
+             or item.get("special_function") == "location_picker"
+             or str(item.get("label", "")).lower() == "location"),
+            None
+        )
+        if location_parent is not None:
+            children = location_parent.get("children", [])
+            children.append({"id": f"loc_child_{board_id}", "label": page_name, "board_id": board_id})
+            location_parent["children"] = children
+            config_data["boards_menu"] = boards_menu
+
+        await save_tap_nav_config(account_id, aac_user_id, config_data)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Location page \"{page_name}\" created with {len(buttons)} buttons and added to the Location menu. Done."}
+
+    elif op == "update_narrative":
+        fact_text = params.get("fact", "").strip()
+        if not fact_text:
+            raise HTTPException(status_code=400, detail="fact is required.")
+        # Append to the main user narrative text (info/user_narrative — visible in user_info_admin.html)
+        user_narrative_doc = await load_firestore_document(account_id, aac_user_id, "info/user_narrative", {}) or {}
+        existing_narrative = (user_narrative_doc.get("narrative") or "").strip()
+        updated_narrative = (existing_narrative + "\n" + fact_text).strip() if existing_narrative else fact_text
+        user_narrative_doc["narrative"] = updated_narrative
+        await save_firestore_document(account_id, aac_user_id, "info/user_narrative", user_narrative_doc)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"User narrative updated with: \"{fact_text}\". Done."}
+
+    elif op == "add_diary_entry":
+        from datetime import date as _date, datetime, timezone
+        entry_text = params.get("entry", "").strip()
+        entry_date_str = params.get("date", "").strip()
+        if not entry_text:
+            raise HTTPException(status_code=400, detail="entry is required.")
+        if not entry_date_str:
+            entry_date_str = _date.today().isoformat()
+        try:
+            _date.fromisoformat(entry_date_str)
+        except ValueError:
+            entry_date_str = _date.today().isoformat()
+        import uuid
+        entries = await load_diary_entries(account_id, aac_user_id)
+        new_entry = {"id": str(uuid.uuid4()), "date": entry_date_str, "entry": entry_text}
+        entries.append(new_entry)
+        await save_diary_entries(account_id, aac_user_id, entries)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Diary entry added for {entry_date_str}. Done."}
+
+    elif op == "create_page":
+        page_name = params.get("page_name", "").strip()
+        description = params.get("description", page_name).strip()
+        button_count = int(params.get("button_count", 10))
+        if not page_name:
+            raise HTTPException(status_code=400, detail="page_name is required.")
+
+        current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT) or {}
+        narrative_doc = await load_chat_derived_narrative(account_id, aac_user_id)
+        facts_summary = "; ".join(f.get("fact", "") for f in (narrative_doc.get("extracted_facts") or [])[:10])
+        llm_settings = await load_settings_from_file(account_id, aac_user_id)
+        vocab_level = llm_settings.get("vocabularyLevel", "functional")
+        llm_options = int(llm_settings.get("LLMOptions", 10))
+        button_count = min(button_count, llm_options)
+
+        button_prompt = f"""Generate exactly {button_count} button labels for an AAC communication page called "{page_name}".
+Page description: {description}
+User context: location={current_state.get("location", "unknown")}, activity={current_state.get("activity", "unknown")}
+User interests/facts: {facts_summary or "not available"}
+Vocabulary level: {vocab_level}
+
+Rules:
+- Each label is short (1-5 words), clear, and natural to say aloud
+- Variety: statements, questions, comments, requests
+- No duplicates
+- First person perspective
+
+Respond with ONLY a JSON array of strings, e.g.: ["I want to go home", "Can we eat now", "That was fun"]"""
+
+        raw_buttons = await _generate_gemini_content_with_fallback(
+            prompt_text=button_prompt,
+            generation_config={"temperature": 0.7, "max_output_tokens": 512},
+            account_id=account_id,
+            aac_user_id=aac_user_id,
+        )
+        cleaned_buttons = raw_buttons.strip()
+        if cleaned_buttons.startswith("```"):
+            lines = cleaned_buttons.split("\n")
+            cleaned_buttons = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+
+        try:
+            button_labels = json.loads(cleaned_buttons)
+            if not isinstance(button_labels, list):
+                button_labels = []
+        except json.JSONDecodeError:
+            button_labels = []
+
+        pages_data = await load_pages_from_file(account_id, aac_user_id) or []
+        existing_names = {p.get("name", "").lower() for p in pages_data}
+        if page_name.lower() in existing_names:
+            return {"success": False, "message": f"A page named \"{page_name}\" already exists."}
+
+        new_buttons = []
+        for idx, label in enumerate(button_labels[:button_count]):
+            new_buttons.append({
+                "row": idx // 5,
+                "col": idx % 5,
+                "text": label,
+                "LLMQuery": "",
+                "targetPage": "",
+                "queryType": "standard",
+                "speechPhrase": label,
+                "customAudioFile": None,
+                "hidden": False,
+                "isLLMGenerated": False,
+            })
+
+        new_page = {
+            "name": page_name,
+            "type": "static",
+            "buttons": new_buttons,
+            "isPoolPage": False,
+        }
+        pages_data.append(new_page)
+        await save_pages_to_file(account_id, aac_user_id, pages_data)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Page \"{page_name}\" created with {len(new_buttons)} buttons. Done."}
+
+    elif op == "add_button":
+        page_name = params.get("page_name", "").strip()
+        button_text = params.get("button_text", "").strip()
+        if not page_name or not button_text:
+            raise HTTPException(status_code=400, detail="page_name and button_text are required.")
+        pages_data = await load_pages_from_file(account_id, aac_user_id) or []
+        page = next((p for p in pages_data if p.get("name", "").lower() == page_name.lower()), None)
+        if not page:
+            return {"success": False, "message": f"Page \"{page_name}\" not found."}
+        buttons = page.get("buttons", [])
+        max_col = max((b.get("col", 0) for b in buttons), default=-1)
+        max_row = max((b.get("row", 0) for b in buttons), default=0)
+        col = (max_col + 1) % 5
+        row = max_row if (max_col + 1) % 5 != 0 else max_row + 1
+        buttons.append({
+            "row": row, "col": col, "text": button_text,
+            "LLMQuery": "", "targetPage": "", "queryType": "standard",
+            "speechPhrase": button_text, "customAudioFile": None, "hidden": False, "isLLMGenerated": False,
+        })
+        page["buttons"] = buttons
+        await save_pages_to_file(account_id, aac_user_id, pages_data)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Button \"{button_text}\" added to page \"{page_name}\". Done."}
+
+    elif op == "update_button":
+        page_name = params.get("page_name", "").strip()
+        button_text = params.get("button_text", "").strip()
+        field = params.get("field", "").strip()
+        value = params.get("value", "")
+        if not page_name or not button_text or not field:
+            raise HTTPException(status_code=400, detail="page_name, button_text, and field are required.")
+        pages_data = await load_pages_from_file(account_id, aac_user_id) or []
+        page = next((p for p in pages_data if p.get("name", "").lower() == page_name.lower()), None)
+        if not page:
+            return {"success": False, "message": f"Page \"{page_name}\" not found."}
+        btn = next((b for b in page.get("buttons", []) if b.get("text", "").lower() == button_text.lower()), None)
+        if not btn:
+            return {"success": False, "message": f"Button \"{button_text}\" not found on page \"{page_name}\"."}
+        if field == "text":
+            btn["text"] = str(value)
+            btn["speechPhrase"] = str(value)
+        elif field == "hidden":
+            btn["hidden"] = str(value).lower() in ("true", "1", "yes")
+        else:
+            return {"success": False, "message": f"Unknown button field: {field}"}
+        await save_pages_to_file(account_id, aac_user_id, pages_data)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Button \"{button_text}\" updated on page \"{page_name}\". Done."}
+
+    elif op == "add_family_friend":
+        name = params.get("name", "").strip()
+        relationship = params.get("relationship", "").strip()
+        about = params.get("about", "").strip()
+        birthday = params.get("birthday", "").strip() or None
+        email = params.get("email", "").strip() or None
+        if not name:
+            raise HTTPException(status_code=400, detail="name is required.")
+        if not relationship:
+            raise HTTPException(status_code=400, detail="relationship is required.")
+        # Validate birthday format if provided
+        if birthday:
+            import re as _re_bday
+            if not _re_bday.match(r'^\d{2}-\d{2}$', birthday):
+                birthday = None
+        ff_data = await load_friends_family_from_file(account_id, aac_user_id)
+        entries = ff_data.get("friends_family", [])
+        entries.append({
+            "name": name,
+            "relationship": relationship,
+            "about": about,
+            "birthday": birthday,
+            "email": email,
+        })
+        ff_data["friends_family"] = entries
+        await save_friends_family_to_file(account_id, aac_user_id, ff_data)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"{name} ({relationship}) added to Family & Friends. Done."}
+
+    elif op == "change_buttons_per_row":
+        value = params.get("value")
+        _number_words = {"zero":0,"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,
+                         "eight":8,"nine":9,"ten":10,"eleven":11,"twelve":12,"thirteen":13,
+                         "fourteen":14,"fifteen":15,"sixteen":16,"seventeen":17,"eighteen":18}
+        try:
+            sv = str(value).lower().strip()
+            count = _number_words[sv] if sv in _number_words else int(''.join(c for c in sv if c.isdigit()))
+        except Exception:
+            raise HTTPException(status_code=400, detail="value must be a number.")
+        count = max(2, min(18, count))
+        settings = await load_settings_from_file(account_id, aac_user_id)
+        settings["gridColumns"] = count
+        await save_settings_to_file(account_id, aac_user_id, settings)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Buttons per line changed to {count}. Done."}
+
+    elif op == "change_rows":
+        value = params.get("value")
+        _number_words2 = {"zero":0,"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,
+                          "eight":8,"nine":9,"ten":10}
+        try:
+            sv = str(value).lower().strip()
+            count = _number_words2[sv] if sv in _number_words2 else int(''.join(c for c in sv if c.isdigit()))
+        except Exception:
+            raise HTTPException(status_code=400, detail="value must be a number.")
+        count = max(1, min(10, count))
+        settings = await load_settings_from_file(account_id, aac_user_id)
+        settings["tapWordsRows"] = count
+        await save_settings_to_file(account_id, aac_user_id, settings)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return {"success": True, "message": f"Number of rows changed to {count}. Done."}
+
+    elif op == "unknown":
+        return {"success": False, "message": "I'm sorry, I do not know how to do that yet."}
+
+    else:
+        return {"success": False, "message": "I'm sorry, I do not know how to do that yet."}
+
+
+class FitzgeraldAnalyzeRequest(BaseModel):
+    buttons: List[Dict]  # [{id, text}] — only static (non-LLM) buttons need classification
+
+class FitzgeraldMenuRequest(BaseModel):
+    items: List[Dict]  # [{id, label}] — menu/board navigation items
+
+FITZGERALD_VALID_COLORS = {"yellow", "green", "orange", "blue", "pink", "white", "purple", "red", "none"}
+
+def _build_fitzgerald_classify_prompt(numbered_labels: str) -> str:
+    return f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
+
+Classify each word/phrase into EXACTLY ONE of these color categories:
+- yellow   → pronouns (I, me, you, he, she, they, my, your, etc.)
+- green    → verbs and action words (go, eat, want, like, feel, play, do, etc.)
+- orange   → nouns: people, places, objects, things (mom, school, food, ball, pill, bandage, etc.)
+- blue     → adjectives and descriptors (big, happy, hot, cold, sad, tired, hungry, sick, etc.)
+- pink     → social words, greetings, and prepositions (please, thank you, hello, in, on, at, with, etc.)
+- white    → conjunctions and determiners (and, but, or, the, a, this, some, etc.)
+- purple   → question words (what, where, who, when, why, how, etc.)
+- red      → emergency, negation, safety (no, not, stop, danger, help!, call 911, don't, etc.)
+- none     → cannot be classified
+
+CRITICAL: For multi-word phrases classify by the SEMANTICALLY DOMINANT word, skipping leading pronouns/prepositions/articles.
+
+Words to classify:
+{numbered_labels}
+
+Respond with ONLY a valid JSON array in the SAME ORDER, no extra text:
+[{{"label": "<label>", "fitzgeraldColor": "<color>"}}]"""
+
+
+def _get_fitz_hex(color_name: str) -> str:
+    return _FITZ_COLOR_HEX.get(color_name, '#FFFFFF')
+
+
+@app.post("/api/fitzgerald/analyze-buttons")
+async def fitzgerald_analyze_buttons(
+    request_data: FitzgeraldAnalyzeRequest,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    static_buttons = [b for b in request_data.buttons if b.get("text") and not b.get("LLMQuery")]
+    if not static_buttons:
+        return {"results": []}
+
+    numbered = "\n".join(
+        f'{i+1}. id="{b.get("id","")}" text="{b["text"]}"'
+        for i, b in enumerate(static_buttons)
+    )
+
+    prompt = f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
+
+Classify each word/phrase into EXACTLY ONE of these color categories (Modified Fitzgerald Key):
+- yellow   → pronouns (I, me, you, he, she, it, they, we, my, your, his, her, our, their, mine, etc.)
+- green    → verbs and action words (go, eat, want, like, do, is, am, are, have, feel, play, make, etc.)
+- orange   → nouns: specific people, places, objects, things (mom, school, pill, bandage, ice pack, ambulance, food, ball, etc.)
+- blue     → adjectives and descriptors (big, happy, fast, good, hot, cold, sad, tired, hungry, sick, etc.)
+- pink     → social words, greetings, expressions, and prepositions (please, thank you, hello, in, on, at, with, to, for, etc.)
+- white    → conjunctions and determiners (and, but, or, because, the, a, an, this, that, some, etc.)
+- purple   → question words (what, where, who, when, why, how, which, whose, etc.)
+- red      → emergency words, negation, important safety (no, not, stop, danger, help!, call 911, don't, never, emergency, fire, can't breathe, choke, seizure, bleeding, etc.)
+- none     → cannot be classified or is a proper navigation label
+
+CRITICAL RULE for multi-word phrases: Classify by the SEMANTICALLY DOMINANT word, not the first word.
+- Skip leading pronouns (I, we, you, he, she, they): "I feel" → green (feel=verb), "I am happy" → blue (happy=adjective), "we can go" → green (go=verb)
+- Skip leading prepositions (to, for, with, at, in): "to go" → green (go=verb), "to the store" → orange (store=noun)
+- Skip leading articles and fillers: "the ball" → orange (ball=noun)
+- Apply this recursively: "I want to eat" → green (eat is the core action)
+- Exception: The single letter "I" alone is always yellow (it is a pure pronoun, not a phrase).
+- Medical supplies/equipment are always orange (nouns): pill, bandage, ice pack, thermometer, inhaler, wheelchair, etc.
+- Emergency actions are red: "call 911", "not breathing", "get help", "fire", "danger", "bleeding", etc.
+
+Buttons to classify:
+{numbered}
+
+Respond with ONLY a valid JSON array, one entry per button in the SAME ORDER, no extra text:
+[{{"id": "<id>", "fitzgeraldColor": "<color>"}}]"""
+
+    try:
+        logging.info(f"Fitzgerald analyze: {len(static_buttons)} buttons for {account_id}/{aac_user_id}")
+        raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
+        raw = raw.strip()
+        logging.info(f"Fitzgerald LLM raw response length: {len(raw)}, first 300: {raw[:300]}")
+        # Strip markdown fences if present
+        if raw.startswith("```"):
+            lines = raw.split("\n")
+            raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+            raw = raw.strip()
+        # Use raw_decode to parse the first JSON value and ignore trailing prose
+        start = raw.find('[')
+        if start == -1:
+            raise ValueError("No JSON array found in LLM response")
+        decoder = json.JSONDecoder()
+        results, _ = decoder.raw_decode(raw, start)
+        if not isinstance(results, list):
+            raise ValueError("LLM did not return a JSON array")
+        for r in results:
+            if r.get("fitzgeraldColor") not in FITZGERALD_VALID_COLORS:
+                r["fitzgeraldColor"] = "none"
+        logging.info(f"Fitzgerald analyze: returning {len(results)} results")
+        return {"results": results}
+    except HTTPException:
+        raise  # let FastAPI handle auth/LLM errors with their original status codes
+    except Exception as e:
+        logging.error(f"Fitzgerald analyze error: {type(e).__name__}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Color analysis failed: {type(e).__name__}: {str(e)}")
+
+
+@app.post("/api/fitzgerald/analyze-menu-items")
+async def fitzgerald_analyze_menu_items(
+    request_data: FitzgeraldMenuRequest,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    items = [i for i in request_data.items if i.get("label")]
+    if not items:
+        return {"results": []}
+
+    # Hardcoded overrides for common AAC menu labels — board content, not label grammar
+    _MENU_LABEL_OVERRIDES = {
+        # green = verb/action boards
+        'actions': 'green', 'action': 'green', 'verbs': 'green', 'verb': 'green',
+        'activities': 'green', 'do': 'green', 'go': 'green',
+        # orange = noun boards (people / places / things)
+        'people': 'orange', 'person': 'orange', 'places': 'orange', 'place': 'orange',
+        'food': 'orange', 'foods': 'orange', 'drink': 'orange', 'drinks': 'orange',
+        'things': 'orange', 'objects': 'orange', 'animals': 'orange',
+        'body parts': 'orange', 'body': 'orange', 'clothes': 'orange', 'clothing': 'orange',
+        'school': 'orange', 'home': 'orange', 'toys': 'orange', 'games': 'orange',
+        'sports': 'orange', 'music': 'orange', 'movies': 'orange', 'tv': 'orange',
+        'family': 'orange', 'friends': 'orange',
+        # blue = descriptor/feeling boards
+        'feelings': 'blue', 'feeling': 'blue', 'emotions': 'blue', 'emotion': 'blue',
+        'describe': 'blue', 'descriptions': 'blue', 'adjectives': 'blue',
+        # yellow = pronoun boards
+        'me': 'yellow', 'i': 'yellow', 'pronouns': 'yellow', 'myself': 'yellow',
+        # pink = social/greeting boards
+        'greetings': 'pink', 'greeting': 'pink', 'social': 'pink',
+        'politeness': 'pink', 'conversation': 'pink',
+        # purple = question boards
+        'questions': 'purple', 'question words': 'purple',
+        # red = emergency boards
+        'emergency': 'red', 'safety': 'red', 'help': 'red',
+        # none = navigation/mixed boards
+        'more': 'none', 'all': 'none', 'menu': 'none', 'back': 'none',
+        'location': 'none', 'locations': 'none',
+    }
+
+    results_override = {}
+    items_for_llm = []
+    for item in items:
+        label_key = item["label"].strip().lower()
+        if label_key in _MENU_LABEL_OVERRIDES:
+            results_override[item.get("id", "")] = _MENU_LABEL_OVERRIDES[label_key]
+        else:
+            items_for_llm.append(item)
+
+    llm_results = []
+    if items_for_llm:
+        numbered = "\n".join(
+            f'{i+1}. id="{item.get("id","")}" label="{item["label"]}"'
+            for i, item in enumerate(items_for_llm)
+        )
+
+        prompt = f"""You are classifying AAC communication board categories using the Modified Fitzgerald Key.
+
+CRITICAL: Classify by what CONTENT the board contains — NOT the grammar of the label word.
+Example: "Actions" is a noun word but contains VERBS → green. "People" is a noun about persons → orange.
+
+Color categories:
+- yellow  → boards whose content is pronouns (Me, I, Myself, Pronouns)
+- green   → boards whose content is VERBS or ACTIONS (even if the label word is a noun like "Actions", "Activities")
+- orange  → boards whose content is NOUNS: people, places, food, objects, animals, body parts
+- blue    → boards whose content is DESCRIPTORS: feelings, emotions, adjectives, colors, sizes
+- pink    → boards whose content is SOCIAL: greetings, politeness, yes/no responses, prepositions
+- white   → boards whose content is CONJUNCTIONS, numbers, time, letters
+- purple  → boards whose content is QUESTION WORDS (what, where, who, why, how)
+- red     → boards whose content is EMERGENCY, safety, negation, stop
+- none    → general/mixed/home/navigation boards (Home, More, All, Back, Location)
+
+Boards to classify:
+{numbered}
+
+Respond with ONLY a valid JSON array, one entry per board in the SAME ORDER, no extra text:
+[{{"id": "<id>", "fitzgeraldColor": "<color>"}}]"""
+
+        try:
+            logging.info(f"Fitzgerald menu analyze LLM: {len(items_for_llm)} items for {account_id}/{aac_user_id}")
+            raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
+            raw = raw.strip()
+            if raw.startswith("```"):
+                lines = raw.split("\n")
+                raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+                raw = raw.strip()
+            start = raw.find('[')
+            if start == -1:
+                raise ValueError("No JSON array found in LLM response")
+            decoder = json.JSONDecoder()
+            parsed, _ = decoder.raw_decode(raw, start)
+            if not isinstance(parsed, list):
+                raise ValueError("LLM did not return a JSON array")
+            for r in parsed:
+                if r.get("fitzgeraldColor") not in FITZGERALD_VALID_COLORS:
+                    r["fitzgeraldColor"] = "none"
+            llm_results = parsed
+        except HTTPException:
+            raise
+        except Exception as e:
+            logging.error(f"Fitzgerald menu analyze error: {type(e).__name__}: {e}", exc_info=True)
+            raise HTTPException(status_code=500, detail=f"Menu color analysis failed: {type(e).__name__}: {str(e)}")
+
+    # Merge override + LLM results in original item order
+    combined = []
+    for item in items:
+        item_id = item.get("id", "")
+        if item_id in results_override:
+            combined.append({"id": item_id, "fitzgeraldColor": results_override[item_id]})
+        else:
+            match = next((r for r in llm_results if r.get("id") == item_id), None)
+            combined.append(match if match else {"id": item_id, "fitzgeraldColor": "none"})
+
+    return {"results": combined}
+
+    try:
+        logging.info(f"Fitzgerald menu analyze: {len(items)} items for {account_id}/{aac_user_id}")
+        raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
+        raw = raw.strip()
+        if raw.startswith("```"):
+            lines = raw.split("\n")
+            raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+            raw = raw.strip()
+        start = raw.find('[')
+        if start == -1:
+            raise ValueError("No JSON array found in LLM response")
+        decoder = json.JSONDecoder()
+        results, _ = decoder.raw_decode(raw, start)
+        if not isinstance(results, list):
+            raise ValueError("LLM did not return a JSON array")
+        for r in results:
+            if r.get("fitzgeraldColor") not in FITZGERALD_VALID_COLORS:
+                r["fitzgeraldColor"] = "none"
+        return {"results": results}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Fitzgerald menu analyze error: {type(e).__name__}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Menu color analysis failed: {type(e).__name__}: {str(e)}")
+
+
+async def _fitz_job_set(job_id: str, data: Dict) -> None:
+    """Write fitzgerald job status to Firestore so all instances can read it."""
+    global firestore_db
+    if firestore_db:
+        try:
+            loop = asyncio.get_event_loop()
+            ref = firestore_db.collection('fitzgerald_jobs').document(job_id)
+            await loop.run_in_executor(None, lambda: ref.set({**data, 'updated_at': datetime.now().isoformat()}))
+        except Exception:
+            pass
+
+async def _fitz_job_get(job_id: str) -> Optional[Dict]:
+    """Read fitzgerald job status from Firestore."""
+    global firestore_db
+    if not firestore_db:
+        return None
+    try:
+        loop = asyncio.get_event_loop()
+        ref = firestore_db.collection('fitzgerald_jobs').document(job_id)
+        snap = await loop.run_in_executor(None, ref.get)
+        return snap.to_dict() if snap.exists else None
+    except Exception:
+        return None
+
+
+async def _run_fitzgerald_apply_all(job_id: str, account_id: str, aac_user_id: str) -> None:
+    """Background task: apply Fitzgerald colors to all boards and menu items."""
+    await _fitz_job_set(job_id, {"status": "running", "boards_done": 0, "boards_total": 0})
+    try:
+        config_data = await load_tap_nav_config(account_id, aac_user_id)
+        if not isinstance(config_data, dict):
+            await _fitz_job_set(job_id, {"status": "error", "detail": "No tap config found"})
+            return
+
+        boards = [b for b in (config_data.get('boards') or [])
+                  if isinstance(b, dict) and b.get('board_type') != 'location']
+        boards_done = 0
+        await _fitz_job_set(job_id, {"status": "running", "boards_done": 0, "boards_total": len(boards)})
+
+        for board in boards:
+            btns = board.get('buttons') or []
+            static_labels = [
+                b.get('label') or '' for b in btns
+                if isinstance(b, dict) and b.get('button_type') != 'dynamic' and b.get('label')
+            ]
+            if static_labels:
+                numbered = "\n".join(f'{i+1}. "{lbl}"' for i, lbl in enumerate(static_labels))
+                prompt = _build_fitzgerald_classify_prompt(numbered)
+                try:
+                    raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
+                    raw = raw.strip()
+                    if raw.startswith("```"):
+                        lines_r = raw.split("\n")
+                        raw = "\n".join(lines_r[1:-1] if lines_r[-1].strip() == "```" else lines_r[1:]).strip()
+                    start = raw.find('[')
+                    if start != -1:
+                        decoder = json.JSONDecoder()
+                        results, _ = decoder.raw_decode(raw, start)
+                        if isinstance(results, list):
+                            color_map = {r['label'].lower(): r['fitzgeraldColor']
+                                         for r in results
+                                         if isinstance(r, dict) and r.get('label') and r.get('fitzgeraldColor') in FITZGERALD_VALID_COLORS}
+                            for b in btns:
+                                if not isinstance(b, dict) or b.get('button_type') == 'dynamic':
+                                    continue
+                                fc = color_map.get((b.get('label') or '').lower())
+                                if fc and fc != 'none':
+                                    b['background_color'] = _get_fitz_hex(fc)
+                                    b['fitzgeraldColor'] = fc
+                            board['fitzgeraldColorCoding'] = True
+                except Exception as e:
+                    logging.warning(f"Fitzgerald apply-all board error: {e}")
+            boards_done += 1
+            await _fitz_job_set(job_id, {"status": "running", "boards_done": boards_done, "boards_total": len(boards)})
+
+        _apply_fitzgerald_menu_colors(config_data.get('boards_menu') or [])
+        await save_tap_nav_config(account_id, aac_user_id, config_data)
+        await _fitz_job_set(job_id, {"status": "done", "boards_done": boards_done, "boards_total": len(boards)})
+    except Exception as e:
+        logging.error(f"Fitzgerald apply-all background error: {e}", exc_info=True)
+        await _fitz_job_set(job_id, {"status": "error", "detail": str(e)})
+
+
+@app.post("/api/fitzgerald/apply-all")
+async def fitzgerald_apply_all(
+    background_tasks: BackgroundTasks,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """Start a background job to apply Fitzgerald colors to all boards and menu items."""
+    import uuid as _uuid
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+    job_id = f"fitz_{account_id}_{aac_user_id}_{_uuid.uuid4().hex[:8]}"
+    await _fitz_job_set(job_id, {"status": "queued"})
+    background_tasks.add_task(_run_fitzgerald_apply_all, job_id, account_id, aac_user_id)
+    return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/api/fitzgerald/apply-all/status/{job_id}")
+async def fitzgerald_apply_all_status(job_id: str):
+    """Poll status of a fitzgerald apply-all background job."""
+    job = await _fitz_job_get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
 
 
 if __name__ == "__main__":

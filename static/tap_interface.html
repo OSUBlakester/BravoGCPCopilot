@@ -1639,6 +1639,88 @@
         </div>
     </div>
 
+    <!-- Bravo Assist Modal -->
+    <style>
+        @keyframes ba-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .ba-icon-spin { animation: ba-spin 1.2s linear infinite; }
+    </style>
+    <div id="bravo-assist-modal" class="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full mx-4 overflow-hidden">
+            <div class="bg-gradient-to-r from-orange-500 to-orange-600 px-6 py-4 flex items-center gap-3">
+                <div class="w-10 h-10 bg-white bg-opacity-20 rounded-full flex items-center justify-center">
+                    <i class="fas fa-microphone text-white text-lg"></i>
+                </div>
+                <div>
+                    <h3 class="text-white font-bold text-lg">Bravo Assist</h3>
+                    <p id="bravo-assist-status" class="text-orange-100 text-sm">Listening...</p>
+                </div>
+                <button id="bravo-assist-close" class="ml-auto text-white hover:text-orange-200 text-2xl font-bold leading-none" aria-label="Cancel">&times;</button>
+            </div>
+            <div class="p-6 relative pb-10">
+                <!-- Smiley icon in lower-right corner, inside card padding -->
+                <div id="ba-icon-wrap" style="position:absolute;bottom:0.5rem;right:0.75rem;width:82px;height:82px;pointer-events:none;z-index:0;">
+                    <img id="ba-icon" src="/static/images/bravo_assist_icon.png" alt="Bravo Assist"
+                         style="width:100%;height:100%;object-fit:contain;">
+                </div>
+                <!-- PIN entry section -->
+                <div id="bravo-assist-pin-section">
+                    <p class="text-gray-700 font-semibold mb-1 pr-16">What is your PIN?</p>
+                    <p id="bravo-assist-pin-status" class="text-gray-500 text-sm mb-3"></p>
+                    <div id="bravo-assist-pin-dots" class="flex gap-3 justify-center mb-4">
+                        <div class="w-5 h-5 rounded-full border-2 border-gray-400 bg-white" id="ba-pin-dot-0"></div>
+                        <div class="w-5 h-5 rounded-full border-2 border-gray-400 bg-white" id="ba-pin-dot-1"></div>
+                        <div class="w-5 h-5 rounded-full border-2 border-gray-400 bg-white" id="ba-pin-dot-2"></div>
+                        <div class="w-5 h-5 rounded-full border-2 border-gray-400 bg-white" id="ba-pin-dot-3"></div>
+                    </div>
+                    <div class="flex gap-3 mt-2 justify-center">
+                        <button id="bravo-assist-pin-cancel" class="px-4 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 font-medium text-sm"><i class="fas fa-times mr-1"></i>Cancel</button>
+                    </div>
+                </div>
+                <div id="bravo-assist-command-section" class="hidden">
+                    <p class="text-gray-500 text-sm mb-2 pr-16">I heard:</p>
+                    <div id="bravo-assist-command-text" class="bg-gray-50 border border-gray-200 rounded-lg p-4 text-gray-800 text-base font-medium min-h-[3rem] italic text-center"></div>
+                    <div class="flex gap-3 mt-4 justify-center" id="bravo-assist-command-buttons">
+                        <button id="bravo-assist-try-again" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 font-medium text-sm"><i class="fas fa-redo mr-1"></i>Try Again</button>
+                        <button id="bravo-assist-cancel" class="px-4 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 font-medium text-sm"><i class="fas fa-times mr-1"></i>Cancel</button>
+                    </div>
+                </div>
+                <div id="bravo-assist-question-section" class="hidden">
+                    <p class="text-gray-500 text-sm mb-1 pr-16">I need a little more info:</p>
+                    <p id="bravo-assist-question-text" class="text-gray-800 font-medium text-base mb-3"></p>
+                    <div id="bravo-assist-answer-heard" class="bg-orange-50 border border-orange-200 rounded-lg p-3 text-gray-800 text-sm italic min-h-[2.5rem]"></div>
+                    <div class="flex gap-3 mt-3 justify-center">
+                        <button id="bravo-assist-question-cancel" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 font-medium text-sm"><i class="fas fa-times mr-1"></i>Cancel</button>
+                    </div>
+                </div>
+                <!-- Answer readback confirm -->
+                <div id="bravo-assist-answer-confirm-section" class="hidden">
+                    <p class="text-gray-500 text-sm mb-2 pr-16">I heard:</p>
+                    <div id="bravo-assist-answer-confirm-text" class="bg-gray-50 border border-gray-200 rounded-lg p-4 text-gray-800 text-base font-medium min-h-[3rem] italic text-center"></div>
+                    <div class="flex gap-3 mt-4 justify-center">
+                        <button id="bravo-assist-answer-try-again" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 font-medium text-sm"><i class="fas fa-redo mr-1"></i>Try Again</button>
+                        <button id="bravo-assist-answer-cancel" class="px-4 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 font-medium text-sm"><i class="fas fa-times mr-1"></i>Cancel</button>
+                    </div>
+                </div>
+                <!-- Final confirmation -->
+                <div id="bravo-assist-final-section" class="hidden">
+                    <p class="text-gray-700 font-semibold mb-3 pr-16">Please review and confirm this change:</p>
+                    <div id="bravo-assist-final-details" class="bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm space-y-2 mb-4"></div>
+                    <div class="flex gap-3 justify-center">
+                        <button id="bravo-assist-final-cancel" class="px-4 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 font-medium text-sm"><i class="fas fa-times mr-1"></i>Cancel</button>
+                        <button id="bravo-assist-final-change" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 font-medium text-sm"><i class="fas fa-edit mr-1"></i>Change</button>
+                        <button id="bravo-assist-final-confirm" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium text-sm"><i class="fas fa-check mr-1"></i>Confirm</button>
+                    </div>
+                </div>
+                <div id="bravo-assist-processing" class="hidden text-center py-4">
+                    <div class="inline-flex flex-col items-center gap-3 text-gray-600">
+                        <img src="/static/images/bravo_assist_icon.png" alt="" class="ba-icon-spin" style="width:120px;height:120px;object-fit:contain;">
+                        <span id="bravo-assist-processing-text">Working on it...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Main Application -->
     <div class="container" id="mainApp">
         <div class="tap-content-wrapper">
@@ -1827,6 +1909,13 @@
         // Wake Word Variables (from gridpage)
         let wakeWordInterjection = "hey";
         let wakeWordName = "friend";  // Default should match gridpage
+        let bravoAssistEnabled = false;
+        let bravoAssistRecognition = null;
+        let bravoAssistCommandRecognition = null;
+        let bravoAssistState = 'idle'; // idle | listening_command | confirming | processing | asking_question
+        let bravoAssistPendingOperation = null;
+        let bravoAssistQuestionIndex = 0;
+        let bravoAssistPendingAnswer = ''; // holds the spoken answer during the answer-readback confirm step
         let LLMOptions = 0; // Phrases feature disabled
         let FreestyleWordOptions = 15; // Default number of word options to generate  
         let tapWordsRows = 4;
@@ -6001,7 +6090,10 @@
                 } else {
                     wakeWordName = "friend";
                 }
-                
+
+                bravoAssistEnabled = settings.bravoAssistEnabled === true;
+                console.log(`Bravo Assist enabled (from settings): ${bravoAssistEnabled} (raw value: ${JSON.stringify(settings.bravoAssistEnabled)})`);
+
                 // Load gridColumns first
                 if (settings && typeof settings.gridColumns === 'number' && !isNaN(settings.gridColumns)) {
                     gridColumns = Math.max(2, Math.min(18, parseInt(settings.gridColumns)));
@@ -6747,6 +6839,7 @@
                         past_tense: btn.past_tense || null,
                         plural: btn.plural || null,
                         pool_index: (btn.pool_index !== null && btn.pool_index !== undefined) ? Number(btn.pool_index) : null,
+                        fitzgeraldColor: btn.fitzgeraldColor || null,
                     };
                 })
                 .filter(Boolean);
@@ -6864,7 +6957,30 @@
             // 1. Build static (upper) row buttons
             let upperRowButtons;
 
-            if (hasPoolOverflow) {
+            const isLocationBoardType = String(targetBoardObj?.board_type || '').toLowerCase() === 'location';
+            if (isLocationBoardType && hasPoolOverflow) {
+                // Location boards: page 0 shows explicit row/col buttons; page 1+ shows overflow pool buttons.
+                if (staticOffset === 0) {
+                    upperRowButtons = configuredButtons.filter(btn =>
+                        btn && btn.row !== null && btn.row !== undefined && Number(btn.row) < splitRowIndex
+                    );
+                } else {
+                    // pageNum >= 1: show overflow pool buttons starting from (pageNum-1)*totalUpperSlots
+                    const pageNum = Math.floor(staticOffset / totalUpperSlots);
+                    const startInPool = Math.max(0, pageNum - 1) * totalUpperSlots;
+                    const pageBtns = allPoolBtns.slice(startInPool, startInPool + totalUpperSlots);
+                    const gridSlots = [];
+                    let poolBtnIdx = 0;
+                    for (let r = 0; r < splitRowIndex; r++) {
+                        for (let c = 0; c < cols; c++) {
+                            if (poolBtnIdx < pageBtns.length) {
+                                gridSlots.push({ ...pageBtns[poolBtnIdx++], row: r, col: c });
+                            }
+                        }
+                    }
+                    upperRowButtons = gridSlots;
+                }
+            } else if (hasPoolOverflow) {
                 // Pool cycling for AI-generated boards: handles all pages including page 0.
                 // Non-pool buttons (no pool_index, but with row/col) are pinned buttons that
                 // were manually inserted (e.g. from Flutter) — place them at their positions
@@ -7149,6 +7265,30 @@
                 }
             }
             
+            // Apply Fitzgerald colors to dynamic buttons only when global setting is enabled
+            if (dynamicButtons.length > 0 && tapConfig?.fitzgeraldColorCodingEnabled) {
+                try {
+                    const FITZ_HEX = { yellow:'#FFF176', orange:'#FFCC80', blue:'#90CAF9', green:'#A5D6A7', pink:'#F8BBD0', white:'#F5F5F5' };
+                    const fitzResp = await authenticatedFetch('/api/fitzgerald/analyze-buttons', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ buttons: dynamicButtons.map(b => ({ id: b.id, text: b.text })) })
+                    });
+                    if (fitzResp.ok) {
+                        const fitzData = await fitzResp.json();
+                        (fitzData.results || []).forEach(r => {
+                            const dynBtn = dynamicButtons.find(b => b.id === r.id);
+                            if (dynBtn && r.fitzgeraldColor && r.fitzgeraldColor !== 'none') {
+                                dynBtn.background_color = FITZ_HEX[r.fitzgeraldColor] || null;
+                                dynBtn.fitzgeraldColor = r.fitzgeraldColor;
+                            }
+                        });
+                    }
+                } catch (_e) {
+                    // Non-critical — dynamic buttons render without colors on failure
+                }
+            }
+
             // Combine upper row buttons and new dynamic buttons
             return [...upperRowButtons, ...dynamicButtons];
         }
@@ -13803,6 +13943,11 @@ VARIETY RULES:
                 if (response.ok) {
                     tapConfig = await response.json();
                     await localizeTapConfigLabels(tapConfig);
+                    // Override bravoAssistEnabled from config response (authoritative, cache-busted)
+                    if (tapConfig.bravoAssistEnabled === true) {
+                        bravoAssistEnabled = true;
+                        console.log('Bravo Assist enabled: true (from tap config)');
+                    }
                     console.log('Loaded tap config:', tapConfig);
                     // Debug: Check for words_prompt in buttons
                     if (tapConfig.buttons) {
@@ -14424,6 +14569,9 @@ VARIETY RULES:
                 if (button.board_id) {
                     categoryBtn.dataset.boardId = String(button.board_id);
                 }
+                if (button.special_function) {
+                    categoryBtn.dataset.special = button.special_function;
+                }
                 
                 // Check if this is a sight word - if so, apply special styling and skip images
                 const isSightWord = isTapSightWord(displayLabel);
@@ -14432,11 +14580,11 @@ VARIETY RULES:
                 if (button.background_color && button.background_color !== '#FFFFFF') {
                     categoryBtn.style.background = button.background_color;
                 }
-                
+
                 if (!isSightWord) {
                     categoryBtn.style.color = button.text_color || '#000000';
                 }
-                
+
                 // Add Firestore image support for categories (like gridpage) - skip for sight words and text-only mode
                 if (!isSightWord && enablePictograms) {
                     const imagePromise = button.image_url
@@ -14606,6 +14754,44 @@ VARIETY RULES:
             }
 
             return null;
+        }
+
+        async function showLocationPicker() {
+            const locationBoards = Object.values(boardsById || {}).filter(b => b && b.board_type === 'location');
+            if (locationBoards.length === 0) {
+                announce('No location pages have been set up yet.', 'system', false);
+                return;
+            }
+            const pickerButtons = locationBoards.map((board, idx) => ({
+                id: `loc_pick_${board.id}`,
+                text: board.label,
+                label: board.label,
+                button_type: 'static',
+                action_type: 'navigate_location',
+                target_board_id: board.id,
+                background_color: board.background_color || '#90CAF9',
+                row: Math.floor(idx / (Number(gridColumns) || 10)),
+                col: idx % (Number(gridColumns) || 10),
+                after_selection: 'do_nothing',
+            }));
+            const pickerCategory = {
+                label: 'Select Location',
+                is_location_picker: true,
+                special_function: null,
+                board_word_options: pickerButtons,
+                llm_prompt: null,
+                prompt_category: null,
+                dynamic_rows: 0,
+            };
+            currentCategory = pickerCategory;
+            currentStaticPageOffset = 0;
+            currentPoolPage = 1;
+            document.querySelectorAll('.category-button').forEach(btn => btn.classList.remove('active'));
+            document.querySelector('[data-special="location_picker"]')?.classList.add('active');
+            llmStaticOptions.innerHTML = '';
+            freestyleOptions.innerHTML = '';
+            currentWordOptions = pickerButtons.slice();
+            renderFreestyleOptions(pickerButtons, false);
         }
 
         async function navigateToHomeBoard() {
@@ -15056,6 +15242,16 @@ VARIETY RULES:
                 window.location.href = '/static/games.html';
                 return;
             }
+            if (category.special_function === 'location_picker') {
+                // Let the standard children modal handle location pages
+                if (category.children && category.children.length > 0) {
+                    showCategoryModal(category, category.label);
+                    return;
+                }
+                // No location pages defined yet
+                announce('No location pages have been set up yet.', 'system', false);
+                return;
+            }
             
             // Reset conversation context when changing categories
             console.log('💬 Resetting conversation context for new category');
@@ -15369,6 +15565,21 @@ Avoid phrases that are literally about the home as a building or location. Keep 
             if (subcategory.children && subcategory.children.length > 0) {
                 showCategoryModal(subcategory, fullParentPath);
                 return;
+            }
+
+            // If this child links to a location board, navigate to it directly
+            if (subcategory.board_id) {
+                const targetBoard = boardsById?.[subcategory.board_id];
+                if (targetBoard && targetBoard.board_type === 'location') {
+                    closeModal();
+                    // Fire-and-forget: update current_state to this location's context
+                    authenticatedFetch(`/api/tap-interface/location-boards/${subcategory.board_id}/activate`, { method: 'POST' }).catch(() => {});
+                    const locationCategory = buildStartupCategoryFromBoard(targetBoard);
+                    if (locationCategory) {
+                        await selectCategory(locationCategory, null);
+                    }
+                    return;
+                }
             }
 
             // Close modal and load options
@@ -17240,6 +17451,9 @@ ${getTapLanguageDirective()}
             if (option.text_color && option.text_color !== '#000000') {
                 btn.style.color = option.text_color;
             }
+            if (option.background_color && option.background_color !== '#FFFFFF') {
+                btn.style.background = option.background_color;
+            }
 
             if (!isSightWord && !deferImages) {
                 const imagePromise = configuredImageUrl
@@ -17587,6 +17801,22 @@ ${getTapLanguageDirective()}
 
                     if ((nextModifierId || hadActiveModifier) && !optionTargetBoardId) {
                         rerenderCurrentBoardWordOptions();
+                    }
+
+                    if (option.action_type === 'navigate_location' && option.target_board_id) {
+                        // Location picker button: activate location board then navigate to it
+                        const locBoardId = option.target_board_id;
+                        authenticatedFetch(`/api/tap-interface/location-boards/${encodeURIComponent(locBoardId)}/activate`, {
+                            method: 'POST'
+                        }).catch(() => {});
+                        const targetBoard = boardsById[locBoardId];
+                        if (targetBoard) {
+                            const targetCategory = buildStartupCategoryFromBoard(targetBoard, false);
+                            if (targetCategory) {
+                                await selectCategory(targetCategory, null);
+                            }
+                        }
+                        return;
                     }
 
                     if (effectiveAfterSel === 'navigate' && optionTargetBoardId) {
@@ -18450,12 +18680,13 @@ ${getTapLanguageDirective()}
 
         // Wake Word Detection and Speech Recognition Functions
         async function setupWakeWordDetection() {
-            // Settings are now loaded in loadUserSettings, just start speech recognition
+            // Single recognition instance handles both standard wake word and Bravo Assist.
+            // The browser only supports one active SpeechRecognition at a time.
             setupSpeechRecognition();
         }
 
         function setupSpeechRecognition() {
-            if (isSettingUpRecognition || recognition) {
+            if (isSettingUpRecognition || recognition || _bravoAssistHoldingMic) {
                 return;
             }
             
@@ -18492,9 +18723,31 @@ ${getTapLanguageDirective()}
             recognition.onresult = async (event) => {
                 const transcript = event.results[event.results.length - 1][0].transcript.toLowerCase().trim();
                 console.log('Wake word check - Speech recognized:', transcript);
-                
+
                 if (listeningForQuestion) {
                     console.log("Ignoring wake word, currently listening for question.");
+                    return;
+                }
+
+                // ── Bravo Assist wake phrase ─────────────────────────────────
+                if (transcript.includes('bravo assist') || transcript.includes('bravo, assist')) {
+                    console.log(`[BA debug] bravoAssistEnabled=${bravoAssistEnabled}, bravoAssistState=${bravoAssistState}`);
+                }
+                if (bravoAssistEnabled && bravoAssistState === 'idle' &&
+                    (transcript.includes('bravo assist') || transcript.includes('bravo, assist'))) {
+                    console.log('Bravo Assist wake phrase detected!');
+                    if (recognition) {
+                        try { recognition.stop(); } catch(e) {}
+                        recognition.onresult = null;
+                        recognition.onerror = null;
+                        recognition.onend = null;
+                        recognition = null;
+                    }
+                    isSettingUpRecognition = false;
+                    bravoAssistState = 'pin_entry';
+                    await announce("Starting Bravo Assist. What is your PIN?", "system", false);
+                    openBravoAssistModal();
+                    startBravoAssistPinListening(0);
                     return;
                 }
 
@@ -18569,6 +18822,897 @@ ${getTapLanguageDirective()}
                 isSettingUpRecognition = false;
                 recognition = null;
             }
+        }
+
+        // ── Bravo Assist ─────────────────────────────────────────────────────
+
+        function setupBravoAssistRecognition() {
+            if (!bravoAssistEnabled || bravoAssistRecognition) return;
+            const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognitionAPI) return;
+
+            bravoAssistRecognition = new SpeechRecognitionAPI();
+            bravoAssistRecognition.continuous = true;
+            bravoAssistRecognition.interimResults = false;
+
+            bravoAssistRecognition.onerror = (event) => {
+                if (['no-speech', 'audio-capture', 'network'].includes(event.error)) {
+                    setTimeout(() => {
+                        bravoAssistRecognition = null;
+                        setupBravoAssistRecognition();
+                    }, 1500);
+                } else {
+                    bravoAssistRecognition = null;
+                }
+            };
+
+            bravoAssistRecognition.onend = () => {
+                if (bravoAssistState === 'idle' && bravoAssistEnabled) {
+                    bravoAssistRecognition = null;
+                    setTimeout(setupBravoAssistRecognition, 500);
+                }
+            };
+
+            bravoAssistRecognition.onresult = async (event) => {
+                const transcript = event.results[event.results.length - 1][0].transcript.toLowerCase().trim();
+                if (bravoAssistState !== 'idle') return;
+                if (transcript.includes('bravo assist')) {
+                    console.log('Bravo Assist wake word detected!');
+                    bravoAssistState = 'pin_entry';
+                    try { bravoAssistRecognition.stop(); } catch(e) {}
+                    bravoAssistRecognition = null;
+                    await announce("Starting Bravo Assist. What is your PIN?", "system", false);
+                    openBravoAssistModal();
+                    startBravoAssistPinListening(0);
+                }
+            };
+
+            try {
+                bravoAssistRecognition.start();
+                console.log('Bravo Assist background listener started.');
+            } catch(e) {
+                bravoAssistRecognition = null;
+            }
+        }
+
+        function openBravoAssistModal() {
+            const modal = document.getElementById('bravo-assist-modal');
+            if (!modal) return;
+            modal.classList.remove('hidden');
+            // Show PIN section first; command section hidden until PIN passes
+            document.getElementById('bravo-assist-pin-section').classList.remove('hidden');
+            document.getElementById('bravo-assist-command-section').classList.add('hidden');
+            document.getElementById('bravo-assist-question-section').classList.add('hidden');
+            document.getElementById('bravo-assist-answer-confirm-section').classList.add('hidden');
+            document.getElementById('bravo-assist-final-section').classList.add('hidden');
+            document.getElementById('bravo-assist-processing').classList.add('hidden');
+            document.getElementById('bravo-assist-command-text').textContent = '';
+            document.getElementById('bravo-assist-status').textContent = 'Enter your PIN...';
+            document.getElementById('bravo-assist-pin-status').textContent = '';
+            _baPinResetDots();
+            // Ensure corner icon is visible at open
+            const baIconWrapOpen = document.getElementById('ba-icon-wrap');
+            if (baIconWrapOpen) baIconWrapOpen.style.display = '';
+        }
+
+        function _baPinResetDots() {
+            for (let i = 0; i < 4; i++) {
+                const d = document.getElementById(`ba-pin-dot-${i}`);
+                if (d) { d.style.backgroundColor = ''; d.style.borderColor = '#9ca3af'; }
+            }
+        }
+
+        function _baPinFillDots(count) {
+            for (let i = 0; i < 4; i++) {
+                const d = document.getElementById(`ba-pin-dot-${i}`);
+                if (!d) continue;
+                if (i < count) { d.style.backgroundColor = '#f97316'; d.style.borderColor = '#f97316'; }
+                else { d.style.backgroundColor = ''; d.style.borderColor = '#9ca3af'; }
+            }
+        }
+
+        // Convert spoken numbers to digits (e.g. "one two three four" → "1234")
+        function _baSpeechToDigits(text) {
+            const words = { zero:'0', one:'1', two:'2', three:'3', four:'4', five:'5', six:'6', seven:'7', eight:'8', nine:'9' };
+            return text.replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|\d)\b/gi, m => words[m.toLowerCase()] || m)
+                       .replace(/[^0-9]/g, '');
+        }
+
+        function _baParseNumber(text) {
+            const s = String(text).toLowerCase().trim();
+            // Try direct numeric digit parse first (handles "10", "8", "3 rows" → strip non-digits)
+            const digits = s.replace(/[^0-9]/g, '');
+            if (digits.length > 0) { const d = parseInt(digits, 10); if (!isNaN(d)) return d; }
+            // Map number words — scan entire phrase for a word match
+            const ones = {zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,
+                          ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,
+                          sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20};
+            const words = s.split(/\s+/);
+            for (const w of words) { if (ones[w] != null) return ones[w]; }
+            return NaN;
+        }
+
+        let _baPinAttempts = 0;
+
+        async function startBravoAssistPinListening(attempt) {
+            _baPinAttempts = attempt;
+            const statusEl = document.getElementById('bravo-assist-pin-status');
+            if (statusEl) statusEl.textContent = attempt > 0 ? `Incorrect PIN. ${3 - attempt} attempt${3 - attempt === 1 ? '' : 's'} remaining.` : '';
+            _baPinResetDots();
+
+            // Stop any existing main recognition
+            _stopMainRecognitionForBravoAssist();
+
+            await new Promise(r => setTimeout(r, 500));
+            if (!document.getElementById('bravo-assist-modal') ||
+                document.getElementById('bravo-assist-modal').classList.contains('hidden')) return;
+
+            const pinRec = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+            pinRec.continuous = false;
+            pinRec.interimResults = true;
+            pinRec.lang = 'en-US';
+            bravoAssistCommandRecognition = pinRec;
+
+            let processed = false;
+
+            pinRec.onresult = (event) => {
+                const isFinal = event.results[event.results.length - 1].isFinal;
+                const raw = event.results[event.results.length - 1][0].transcript.toLowerCase().trim();
+                const digits = _baSpeechToDigits(raw);
+                _baPinFillDots(Math.min(digits.length, 4));
+                if (!isFinal || digits.length < 1) return;
+                if (processed) return;
+                processed = true;
+                bravoAssistCommandRecognition = null;
+                _handleBaPin(digits, attempt);
+            };
+
+            pinRec.onerror = () => { bravoAssistCommandRecognition = null; };
+            pinRec.onend = () => {
+                if (!processed) {
+                    // Silence timeout — re-prompt
+                    if (document.getElementById('bravo-assist-modal') &&
+                        !document.getElementById('bravo-assist-modal').classList.contains('hidden') &&
+                        bravoAssistState === 'pin_entry') {
+                        setTimeout(() => startBravoAssistPinListening(attempt), 300);
+                    }
+                }
+            };
+
+            try { pinRec.start(); }
+            catch(e) { console.warn('PIN mic failed:', e); }
+        }
+
+        async function _handleBaPin(digits, attempt) {
+            const pinOk = await validatePin(digits);
+            if (pinOk) {
+                _baPinFillDots(4);
+                await announce("Bravo Assist Ready. What kind of change do you want to make?", "system", false);
+                bravoAssistState = 'listening_command';
+                document.getElementById('bravo-assist-pin-section').classList.add('hidden');
+                document.getElementById('bravo-assist-command-section').classList.remove('hidden');
+                document.getElementById('bravo-assist-status').textContent = 'Listening for your command...';
+                startBravoAssistCommandListening();
+            } else {
+                const nextAttempt = attempt + 1;
+                if (nextAttempt >= 3) {
+                    await announce("Bravo Assist cancelled.", "system", false);
+                    closeBravoAssistModal();
+                } else {
+                    await announce("Incorrect PIN. Please try again.", "system", false);
+                    startBravoAssistPinListening(nextAttempt);
+                }
+            }
+        }
+
+        function closeBravoAssistModal() {
+            const modal = document.getElementById('bravo-assist-modal');
+            if (modal) modal.classList.add('hidden');
+            _bravoAssistHoldingMic = false;
+            bravoAssistState = 'idle';
+            bravoAssistPendingOperation = null;
+            bravoAssistQuestionIndex = 0;
+            bravoAssistPendingAnswer = '';
+            _baPinAttempts = 0;
+            // Restore corner icon in case processing hid it
+            const baIconWrapClose = document.getElementById('ba-icon-wrap');
+            if (baIconWrapClose) baIconWrapClose.style.display = '';
+            if (bravoAssistCommandRecognition) {
+                try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                bravoAssistCommandRecognition = null;
+            }
+            // Restart the single shared recognition instance
+            setTimeout(() => {
+                if (!recognition && !listeningForQuestion) setupSpeechRecognition();
+            }, 600);
+        }
+
+        // Set to true while Bravo Assist holds the mic; prevents recognition.onend from restarting.
+        let _bravoAssistHoldingMic = false;
+
+        // Stop the main wake word recognition before any Bravo Assist microphone use.
+        // The browser only allows one active SpeechRecognition at a time.
+        function _stopMainRecognitionForBravoAssist() {
+            _bravoAssistHoldingMic = true;
+            if (recognition) {
+                recognition.onend = null;  // Prevent onend from triggering a restart
+                recognition.onerror = null;
+                recognition.onresult = null;
+                try { recognition.stop(); } catch(e) {}
+                recognition = null;
+            }
+            isSettingUpRecognition = false;
+        }
+
+        function startBravoAssistCommandListening() {
+            const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognitionAPI) return;
+            _stopMainRecognitionForBravoAssist();
+            if (bravoAssistCommandRecognition) {
+                try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                bravoAssistCommandRecognition = null;
+            }
+
+            const commandEl = document.getElementById('bravo-assist-command-text');
+            const statusEl = document.getElementById('bravo-assist-status');
+            if (statusEl) statusEl.textContent = 'Listening... describe the change you want to make.';
+            if (commandEl) commandEl.textContent = '';
+
+            let finalTranscript = '';
+            let hasProcessed = false;
+
+            bravoAssistCommandRecognition = new SpeechRecognitionAPI();
+            bravoAssistCommandRecognition.continuous = true;
+            bravoAssistCommandRecognition.interimResults = true;
+            bravoAssistCommandRecognition.maxAlternatives = 1;
+
+            bravoAssistCommandRecognition.onresult = (event) => {
+                if (hasProcessed) return;
+                let interim = '';
+                for (let i = event.resultIndex; i < event.results.length; ++i) {
+                    const part = event.results[i][0].transcript;
+                    if (event.results[i].isFinal) {
+                        finalTranscript += part;
+                    } else {
+                        interim += part;
+                    }
+                }
+                // Show live interim text in the command display
+                const current = (finalTranscript + interim).trim();
+                if (commandEl && current) commandEl.textContent = current;
+
+                // Only finalize when the last result is marked final
+                if (event.results[event.results.length - 1].isFinal && finalTranscript.trim()) {
+                    hasProcessed = true;
+                    if (bravoAssistCommandRecognition) {
+                        try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                        bravoAssistCommandRecognition = null;
+                    }
+                    receiveBravoAssistCommand(finalTranscript.trim());
+                }
+            };
+
+            bravoAssistCommandRecognition.onerror = (e) => {
+                if (e.error === 'no-speech') return;
+                bravoAssistCommandRecognition = null;
+                if (statusEl) statusEl.textContent = 'Could not hear you. Try again.';
+            };
+
+            bravoAssistCommandRecognition.onend = () => {
+                bravoAssistCommandRecognition = null;
+                if (!hasProcessed) {
+                    const usable = finalTranscript.trim() || (commandEl ? commandEl.textContent.trim() : '');
+                    if (usable) {
+                        hasProcessed = true;
+                        receiveBravoAssistCommand(usable);
+                    }
+                }
+            };
+
+            try { bravoAssistCommandRecognition.start(); }
+            catch(e) {
+                console.error('🎙️ Bravo Assist command mic start failed:', e);
+                if (statusEl) statusEl.textContent = 'Mic unavailable — click Try Again.';
+                bravoAssistCommandRecognition = null;
+            }
+        }
+
+        function receiveBravoAssistCommand(transcript) {
+            const commandEl = document.getElementById('bravo-assist-command-text');
+            const statusEl = document.getElementById('bravo-assist-status');
+            if (commandEl) commandEl.textContent = transcript;
+            if (statusEl) statusEl.textContent = 'Is that the change you want to make?';
+            announce(`I heard: ${transcript}. Is that correct?`, "system", false).then(() => {
+                setTimeout(() => startBravoAssistConfirmListening(), 1200);
+            });
+        }
+
+        function startBravoAssistConfirmListening() {
+            const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognitionAPI) return;
+            _stopMainRecognitionForBravoAssist();
+            if (bravoAssistCommandRecognition) {
+                try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                bravoAssistCommandRecognition = null;
+            }
+            const statusEl = document.getElementById('bravo-assist-status');
+            if (statusEl) statusEl.textContent = 'Say "Yes" to confirm or "No" to try again...';
+            let hasProcessed = false;
+            bravoAssistCommandRecognition = new SpeechRecognitionAPI();
+            bravoAssistCommandRecognition.continuous = true;
+            bravoAssistCommandRecognition.interimResults = false;
+            bravoAssistCommandRecognition.interimResults = true;
+            bravoAssistCommandRecognition.onresult = (event) => {
+                if (hasProcessed) return;
+                const result = event.results[event.results.length - 1];
+                if (!result.isFinal) return;
+                const spoken = result[0].transcript.toLowerCase().trim();
+                hasProcessed = true;
+                if (bravoAssistCommandRecognition) {
+                    try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                    bravoAssistCommandRecognition = null;
+                }
+                if (spoken.includes('yes') || spoken.includes('correct') || spoken.includes('right') || spoken.includes('confirm')) {
+                    confirmBravoAssistCommand();
+                } else if (spoken.includes('no') || spoken.includes('cancel') || spoken.includes('wrong') || spoken.includes('incorrect')) {
+                    const commandEl = document.getElementById('bravo-assist-command-text');
+                    if (commandEl) commandEl.textContent = '';
+                    announce("Please tell me again what you would like to change.", "system", false).then(() => {
+                        setTimeout(() => startBravoAssistCommandListening(), 1200);
+                    });
+                } else {
+                    if (statusEl) statusEl.textContent = 'Please say "Yes" to confirm or "No" to try again.';
+                    startBravoAssistConfirmListening();
+                }
+            };
+            bravoAssistCommandRecognition.onerror = (e) => { if (e.error === 'no-speech') return; bravoAssistCommandRecognition = null; };
+            bravoAssistCommandRecognition.onend = () => { if (!hasProcessed) bravoAssistCommandRecognition = null; };
+            try { bravoAssistCommandRecognition.start(); } catch(e) {}
+        }
+
+        // Deterministic value-collection rules — keyed by operation_type.
+        // Each entry: { check: fn(params) → bool (true = missing), question, paramPath }
+        // paramPath uses dot notation for nested keys; 'field:location' means params.field='location',params.value=answer
+        const _BA_VALUE_RULES = {
+            update_narrative: {
+                check: p => !p.fact || !String(p.fact).trim(),
+                question: 'What would you like to add to the User Narrative?',
+                inject: (p, answer) => { p.fact = answer; }
+            },
+            create_location_page_name: {
+                check: p => !p.page_name || !String(p.page_name).trim(),
+                question: 'What should the new Location page be called?',
+                inject: (p, answer) => { p.page_name = answer; }
+            },
+            create_location_page_location: {
+                check: p => !p.location_name || !String(p.location_name).trim(),
+                question: 'What is the location? For example, home, school, or the park.',
+                inject: (p, answer) => { p.location_name = answer; }
+            },
+            create_location_page_people: {
+                check: p => !p.people_present || !String(p.people_present).trim(),
+                question: 'Who will be present at this location?',
+                inject: (p, answer) => { p.people_present = answer; }
+            },
+            create_location_page_activity: {
+                check: p => !p.activity || !String(p.activity).trim(),
+                question: 'What activity will be taking place?',
+                inject: (p, answer) => { p.activity = answer; }
+            },
+            create_location_page_count: {
+                check: p => !p.max_options || !String(p.max_options).trim(),
+                question: 'How many options should be generated for this page?',
+                inject: (p, answer) => {
+                    const n = parseInt(String(answer).replace(/[^0-9]/g, ''), 10);
+                    p.max_options = isNaN(n) ? 30 : n;
+                }
+            },
+            add_diary_entry: {
+                check: p => !p.entry || !String(p.entry).trim(),
+                question: 'What would you like to record in the diary?',
+                inject: (p, answer) => { p.entry = answer; }
+            },
+            create_page: {
+                check: p => !p.page_name || !String(p.page_name).trim(),
+                question: 'What should the new page be called?',
+                inject: (p, answer) => { p.page_name = answer; }
+            },
+            add_family_friend_name: {
+                check: p => !p.name || !String(p.name).trim(),
+                question: "What is the person's name?",
+                inject: (p, answer) => { p.name = answer; }
+            },
+            add_family_friend_relationship: {
+                check: p => !p.relationship || !String(p.relationship).trim(),
+                question: 'What is their relationship to the user? For example, mom, friend, teacher, or therapist.',
+                inject: (p, answer) => { p.relationship = answer; }
+            },
+            add_family_friend_about: {
+                check: p => !p.about || !String(p.about).trim(),
+                question: 'Tell me a little about this person — their interests, background, or anything helpful.',
+                inject: (p, answer) => { p.about = answer; }
+            },
+            change_buttons_per_row: {
+                check: p => p.value == null || isNaN(p.value),
+                question: 'How many buttons per row? For example, say "eight buttons" or "ten buttons".',
+                inject: (p, answer) => { p.value = _baParseNumber(answer); }
+            },
+            change_rows: {
+                check: p => p.value == null || isNaN(p.value),
+                question: 'How many rows? For example, say "five rows" or "three rows".',
+                inject: (p, answer) => { p.value = _baParseNumber(answer); }
+            },
+            add_button_page: {
+                check: p => !p.page_name || !String(p.page_name).trim(),
+                question: 'Which page should the button be added to?',
+                inject: (p, answer) => { p.page_name = answer; }
+            },
+            add_button_text: {
+                check: p => !!p.page_name && (!p.button_text || !String(p.button_text).trim()),
+                question: 'What should the button say?',
+                inject: (p, answer) => { p.button_text = answer; }
+            },
+            update_button_value: {
+                check: p => !p.value || !String(p.value).trim(),
+                question: 'What should the button be changed to?',
+                inject: (p, answer) => { p.value = answer; }
+            },
+        };
+
+        // Returns array of {question, inject} for any missing required params
+        function _getBravoAssistMissingRules(op_type, params) {
+            const missing = [];
+            const rules = op_type === 'create_location_page'
+                ? [_BA_VALUE_RULES.create_location_page_name,
+                   _BA_VALUE_RULES.create_location_page_location,
+                   _BA_VALUE_RULES.create_location_page_people,
+                   _BA_VALUE_RULES.create_location_page_activity,
+                   _BA_VALUE_RULES.create_location_page_count]
+                : op_type === 'update_narrative' ? [_BA_VALUE_RULES.update_narrative]
+                : op_type === 'add_family_friend' ? [_BA_VALUE_RULES.add_family_friend_name, _BA_VALUE_RULES.add_family_friend_relationship, _BA_VALUE_RULES.add_family_friend_about]
+                : op_type === 'add_diary_entry' ? [_BA_VALUE_RULES.add_diary_entry]
+                : op_type === 'create_page' ? [_BA_VALUE_RULES.create_page]
+                : op_type === 'add_button' ? [_BA_VALUE_RULES.add_button_page, _BA_VALUE_RULES.add_button_text]
+                : op_type === 'update_button' ? [_BA_VALUE_RULES.update_button_value]
+                : op_type === 'change_buttons_per_row' ? [_BA_VALUE_RULES.change_buttons_per_row]
+                : op_type === 'change_rows' ? [_BA_VALUE_RULES.change_rows]
+                : [];
+            for (const rule of rules) {
+                if (rule.check(params)) missing.push(rule);
+            }
+            return missing;
+        }
+
+        async function confirmBravoAssistCommand() {
+            const commandEl = document.getElementById('bravo-assist-command-text');
+            const commandText = commandEl ? commandEl.textContent.trim() : '';
+            if (!commandText) {
+                const statusEl = document.getElementById('bravo-assist-status');
+                if (statusEl) statusEl.textContent = 'Please say a command first.';
+                return;
+            }
+            showBravoAssistProcessing('Understanding your request...');
+            try {
+                const resp = await authenticatedFetch('/api/bravo-assist/process', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({command: commandText, answers: {}})
+                });
+                if (!resp.ok) throw new Error(await resp.text());
+                const data = await resp.json();
+
+                // If the operation is unknown, announce and exit gracefully
+                if (data.operation_type === 'unknown') {
+                    hideBravoAssistProcessing();
+                    await announceText("I'm sorry, I do not know how to do that yet.", 'system');
+                    closeBravoAssistModal();
+                    return;
+                }
+
+                // All param values are collected via the voice Q&A flow (_BA_VALUE_RULES).
+                // We only use the LLM to identify operation_type — ignoring any extracted params
+                // prevents the LLM from using its own command description or context values as
+                // the content the admin intended to set.
+                const params = {};
+                const missingRules = _getBravoAssistMissingRules(data.operation_type, params);
+                const questionItems = missingRules.map(r => ({ question: r.question, inject: r.inject }));
+
+                bravoAssistPendingOperation = {
+                    operation_type: data.operation_type,
+                    params,
+                    question_items: questionItems,   // {question, inject} list
+                    summary: data.summary || '',
+                    command: commandText,
+                };
+                bravoAssistQuestionIndex = 0;
+                hideBravoAssistProcessing();
+                if (questionItems.length > 0) {
+                    showBravoAssistQuestion();
+                } else {
+                    showBravoAssistFinalConfirm();
+                }
+            } catch(e) {
+                hideBravoAssistProcessing();
+                const statusEl = document.getElementById('bravo-assist-status');
+                if (statusEl) statusEl.textContent = 'Error processing request. Try again.';
+                console.error('Bravo Assist process error:', e);
+            }
+        }
+
+        function showBravoAssistQuestion() {
+            const op = bravoAssistPendingOperation;
+            if (!op || bravoAssistQuestionIndex >= (op.question_items || []).length) {
+                showBravoAssistFinalConfirm();
+                return;
+            }
+            const item = op.question_items[bravoAssistQuestionIndex];
+            const question = item.question;
+            document.getElementById('bravo-assist-command-section').classList.add('hidden');
+            document.getElementById('bravo-assist-answer-confirm-section').classList.add('hidden');
+            document.getElementById('bravo-assist-final-section').classList.add('hidden');
+            document.getElementById('bravo-assist-question-section').classList.remove('hidden');
+            document.getElementById('bravo-assist-question-text').textContent = question;
+            document.getElementById('bravo-assist-answer-heard').textContent = '';
+            const statusEl = document.getElementById('bravo-assist-status');
+            const total = op.question_items.length;
+            if (statusEl) statusEl.textContent = total > 1
+                ? `Question ${bravoAssistQuestionIndex + 1} of ${total} — listening...`
+                : 'Listening for your answer...';
+            announce(question, "system", false).then(() => {
+                setTimeout(() => startBravoAssistAnswerListening(), 1200);
+            });
+        }
+
+        function startBravoAssistNumericListening() {
+            // Mirror the PIN listener exactly: continuous:false, restart on onend without result
+            const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognitionAPI) return;
+            _stopMainRecognitionForBravoAssist();
+            if (bravoAssistCommandRecognition) {
+                try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                bravoAssistCommandRecognition = null;
+            }
+            // Guard: modal must be open and we must still be in a numeric question
+            const op = bravoAssistPendingOperation;
+            if (!op) return;
+            const modal = document.getElementById('bravo-assist-modal');
+            if (!modal || modal.classList.contains('hidden')) return;
+
+            const heardEl = document.getElementById('bravo-assist-answer-heard');
+            const statusEl = document.getElementById('bravo-assist-status');
+            if (statusEl) statusEl.textContent = 'Listening...';
+            let processed = false;
+
+            const numRec = new SpeechRecognitionAPI();
+            numRec.continuous = false;
+            numRec.interimResults = true;
+            numRec.lang = 'en-US';
+            bravoAssistCommandRecognition = numRec;
+
+            numRec.onresult = (event) => {
+                const result = event.results[event.results.length - 1];
+                const raw = result[0].transcript.toLowerCase().trim();
+                if (heardEl) heardEl.textContent = raw;
+                if (!result.isFinal) return;
+                if (processed) return;
+                processed = true;
+                bravoAssistCommandRecognition = null;
+                receiveAnswerForQuestion(raw);
+            };
+
+            numRec.onerror = (e) => {
+                bravoAssistCommandRecognition = null;
+                // Don't restart on no-speech or abort — onend will handle it
+            };
+
+            numRec.onend = () => {
+                bravoAssistCommandRecognition = null;
+                if (!processed) {
+                    // Restart automatically, same as PIN listener does
+                    const m = document.getElementById('bravo-assist-modal');
+                    if (m && !m.classList.contains('hidden') && bravoAssistPendingOperation) {
+                        setTimeout(() => startBravoAssistNumericListening(), 300);
+                    }
+                }
+            };
+
+            try { numRec.start(); } catch(e) {
+                bravoAssistCommandRecognition = null;
+            }
+        }
+
+        function startBravoAssistAnswerListening() {
+            const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognitionAPI) return;
+
+            // Delegate numeric questions to the dedicated numeric listener (mirrors PIN logic)
+            const op = bravoAssistPendingOperation;
+            const isNumeric = op && (op.operation_type === 'change_buttons_per_row' || op.operation_type === 'change_rows' || op.operation_type === 'create_location_page');
+            if (isNumeric) { startBravoAssistNumericListening(); return; }
+
+            _stopMainRecognitionForBravoAssist();
+            if (bravoAssistCommandRecognition) {
+                try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                bravoAssistCommandRecognition = null;
+            }
+            const heardEl = document.getElementById('bravo-assist-answer-heard');
+            const statusEl = document.getElementById('bravo-assist-status');
+            if (statusEl) statusEl.textContent = 'Listening...';
+            let finalTranscript = '';
+            let hasProcessed = false;
+            let silenceTimer = null;
+
+            console.log('🎙️ [BA] startBravoAssistAnswerListening: creating recognition');
+
+            bravoAssistCommandRecognition = new SpeechRecognitionAPI();
+            bravoAssistCommandRecognition.continuous = true;
+            bravoAssistCommandRecognition.interimResults = true;
+            bravoAssistCommandRecognition.maxAlternatives = 1;
+
+            bravoAssistCommandRecognition.onresult = (event) => {
+                if (hasProcessed) return;
+                let interim = '';
+                for (let i = event.resultIndex; i < event.results.length; ++i) {
+                    const part = event.results[i][0].transcript;
+                    if (event.results[i].isFinal) { finalTranscript += part; }
+                    else { interim += part; }
+                }
+                const current = (finalTranscript + interim).trim();
+                if (heardEl && current) heardEl.textContent = current;
+                if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+
+                if (event.results[event.results.length - 1].isFinal && finalTranscript.trim()) {
+                    hasProcessed = true;
+                    if (bravoAssistCommandRecognition) {
+                        try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                        bravoAssistCommandRecognition = null;
+                    }
+                    receiveAnswerForQuestion(finalTranscript.trim());
+                } else if (current) {
+                    silenceTimer = setTimeout(() => {
+                        if (!hasProcessed && current) {
+                            hasProcessed = true;
+                            if (bravoAssistCommandRecognition) {
+                                try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                                bravoAssistCommandRecognition = null;
+                            }
+                            receiveAnswerForQuestion(current);
+                        }
+                    }, 1500);
+                }
+            };
+
+            bravoAssistCommandRecognition.onerror = (e) => {
+                console.error('🎙️ [BA] answer mic error:', e.error);
+                if (e.error === 'no-speech') return; // continuous mode — keep listening
+                bravoAssistCommandRecognition = null;
+                if (!hasProcessed) {
+                    if (statusEl) statusEl.textContent = 'Could not hear you. Please try again.';
+                }
+            };
+
+            bravoAssistCommandRecognition.onend = () => {
+                console.log('🎙️ [BA] answer mic ended, hasProcessed=', hasProcessed, 'finalTranscript=', JSON.stringify(finalTranscript), 'displayed=', heardEl?.textContent);
+                bravoAssistCommandRecognition = null;
+                if (!hasProcessed) {
+                    const usable = finalTranscript.trim() || (heardEl ? heardEl.textContent.trim() : '');
+                    if (usable) {
+                        hasProcessed = true;
+                        receiveAnswerForQuestion(usable);
+                    } else {
+                        if (statusEl) statusEl.textContent = 'Could not hear you. Please try again.';
+                    }
+                }
+            };
+
+            try {
+                bravoAssistCommandRecognition.start();
+                console.log('🎙️ [BA] answer mic started successfully');
+            }
+            catch(e) {
+                console.error('🎙️ Bravo Assist answer mic start failed:', e.name, e.message);
+                if (statusEl) statusEl.textContent = 'Mic unavailable — click Try Again.';
+                bravoAssistCommandRecognition = null;
+            }
+        }
+
+        function receiveAnswerForQuestion(transcript) {
+            // Skip per-step confirmations — accept immediately and move to next question.
+            // The final confirmation screen shows all values for review.
+            const op = bravoAssistPendingOperation;
+            if (!op) return;
+            const item = (op.question_items || [])[bravoAssistQuestionIndex];
+            if (item && item.inject) {
+                item.inject(op.params, transcript);
+            }
+            bravoAssistQuestionIndex++;
+            document.getElementById('bravo-assist-question-section').classList.add('hidden');
+            document.getElementById('bravo-assist-answer-confirm-section').classList.add('hidden');
+            if (bravoAssistQuestionIndex < (op.question_items || []).length) {
+                showBravoAssistQuestion();
+            } else {
+                showBravoAssistFinalConfirm();
+            }
+        }
+
+        function startAnswerConfirmListening() {
+            const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognitionAPI) return;
+            _stopMainRecognitionForBravoAssist();
+            if (bravoAssistCommandRecognition) {
+                try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                bravoAssistCommandRecognition = null;
+            }
+            const statusEl = document.getElementById('bravo-assist-status');
+            if (statusEl) statusEl.textContent = 'Say "Yes" to confirm or "No" to try again...';
+            let hasProcessed = false;
+            bravoAssistCommandRecognition = new SpeechRecognitionAPI();
+            bravoAssistCommandRecognition.continuous = true;
+            bravoAssistCommandRecognition.interimResults = true;
+            bravoAssistCommandRecognition.onresult = (event) => {
+                if (hasProcessed) return;
+                const result = event.results[event.results.length - 1];
+                if (!result.isFinal) return;
+                const spoken = result[0].transcript.toLowerCase().trim();
+                hasProcessed = true;
+                if (bravoAssistCommandRecognition) {
+                    try { bravoAssistCommandRecognition.stop(); } catch(e) {}
+                    bravoAssistCommandRecognition = null;
+                }
+                if (spoken.includes('yes') || spoken.includes('correct') || spoken.includes('right') || spoken.includes('confirm')) {
+                    acceptCurrentAnswer();
+                } else if (spoken.includes('no') || spoken.includes('cancel') || spoken.includes('wrong') || spoken.includes('incorrect')) {
+                    document.getElementById('bravo-assist-answer-confirm-section').classList.add('hidden');
+                    showBravoAssistQuestion();
+                } else {
+                    if (statusEl) statusEl.textContent = 'Please say "Yes" to confirm or "No" to try again.';
+                    startAnswerConfirmListening();
+                }
+            };
+            bravoAssistCommandRecognition.onerror = (e) => { if (e.error === 'no-speech') return; bravoAssistCommandRecognition = null; };
+            bravoAssistCommandRecognition.onend = () => { if (!hasProcessed) bravoAssistCommandRecognition = null; };
+            try { bravoAssistCommandRecognition.start(); } catch(e) {}
+        }
+
+        function acceptCurrentAnswer() {
+            const op = bravoAssistPendingOperation;
+            if (!op) return;
+            const item = (op.question_items || [])[bravoAssistQuestionIndex];
+            if (item && item.inject) {
+                item.inject(op.params, bravoAssistPendingAnswer);
+            }
+            bravoAssistPendingAnswer = '';
+            bravoAssistQuestionIndex++;
+            document.getElementById('bravo-assist-answer-confirm-section').classList.add('hidden');
+            if (bravoAssistQuestionIndex < (op.question_items || []).length) {
+                showBravoAssistQuestion();
+            } else {
+                showBravoAssistFinalConfirm();
+            }
+        }
+
+        const _BA_OP_LABELS = {
+            update_narrative: 'Update User Narrative',
+            create_location_page: 'Create Location Page',
+            add_diary_entry: 'Add Diary Entry',
+            create_page: 'Create New Page',
+            add_button: 'Add Button to Page',
+            update_button: 'Update Button',
+        };
+
+        const _BA_PARAM_LABELS = {
+            fact: 'Add to Narrative',
+            page_name: 'Page Name',
+            location_name: 'Location',
+            people_present: 'People Present',
+            activity: 'Activity',
+            max_options: 'Options to Generate',
+            entry: 'Diary Entry',
+            button_text: 'Button Text',
+            value: 'New Value',
+        };
+
+        function showBravoAssistFinalConfirm() {
+            const op = bravoAssistPendingOperation;
+            if (!op) return;
+            document.getElementById('bravo-assist-command-section').classList.add('hidden');
+            document.getElementById('bravo-assist-question-section').classList.add('hidden');
+            document.getElementById('bravo-assist-answer-confirm-section').classList.add('hidden');
+            document.getElementById('bravo-assist-processing').classList.add('hidden');
+            document.getElementById('bravo-assist-final-section').classList.remove('hidden');
+
+            const opLabel = _BA_OP_LABELS[op.operation_type] || op.operation_type;
+            let detailsHtml = `<div class="mb-2"><span class="font-semibold text-orange-700">Action:</span> <span class="text-gray-800">${opLabel}</span></div>`;
+            for (const [key, val] of Object.entries(op.params || {})) {
+                if (val !== undefined && val !== null && String(val).trim()) {
+                    const label = _BA_PARAM_LABELS[key] || key;
+                    detailsHtml += `<div><span class="font-medium text-gray-600">${label}:</span> <span class="text-gray-800">${val}</span></div>`;
+                }
+            }
+            document.getElementById('bravo-assist-final-details').innerHTML = detailsHtml;
+
+            const statusEl = document.getElementById('bravo-assist-status');
+            if (statusEl) statusEl.textContent = 'Review and confirm the change below';
+
+            // Build a spoken summary
+            const paramSummary = Object.entries(op.params || {})
+                .filter(([,v]) => v !== undefined && v !== null && String(v).trim())
+                .map(([k, v]) => `${_BA_PARAM_LABELS[k] || k}: ${v}`)
+                .join('. ');
+            announce(`Please review your changes and confirm, change, or cancel.`, "system", false);
+        }
+
+        async function executeBravoAssistOperation() {
+            const op = bravoAssistPendingOperation;
+            if (!op) return;
+            showBravoAssistProcessing('Executing...');
+            try {
+                // params are already populated by inject functions in submitBravoAssistAnswer;
+                // no need to re-call /process here.
+                const execResp = await authenticatedFetch('/api/bravo-assist/execute', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({operation_type: op.operation_type, params: op.params})
+                });
+                if (!execResp.ok) throw new Error(await execResp.text());
+                const result = await execResp.json();
+                const isLocationOp = op.operation_type === 'create_location_page';
+                const isLayoutOp = op.operation_type === 'change_buttons_per_row' || op.operation_type === 'change_rows';
+                if (isLocationOp) {
+                    showBravoAssistProcessing('Building your page. This may take a moment...');
+                }
+                if (isLayoutOp) {
+                    showBravoAssistProcessing('Updating layout...');
+                }
+                // Reload tap boards so the new page/settings are available before announcing done
+                try {
+                    await loadTapBoardStartupSettings();
+                } catch(e) { /* non-fatal */ }
+                hideBravoAssistProcessing();
+                closeBravoAssistModal();
+                await announce(result.message || "Done.", "system", false);
+                // For layout changes, reload the page so the new grid dimensions take effect
+                if (isLayoutOp) {
+                    setTimeout(() => window.location.reload(), 1800);
+                }
+            } catch(e) {
+                hideBravoAssistProcessing();
+                const statusEl = document.getElementById('bravo-assist-status');
+                if (statusEl) statusEl.textContent = 'Error executing request.';
+                console.error('Bravo Assist execute error:', e);
+            }
+        }
+
+        function showBravoAssistProcessing(msg) {
+            document.getElementById('bravo-assist-command-section').classList.add('hidden');
+            document.getElementById('bravo-assist-question-section').classList.add('hidden');
+            document.getElementById('bravo-assist-processing').classList.remove('hidden');
+            const textEl = document.getElementById('bravo-assist-processing-text');
+            if (textEl) textEl.textContent = msg || 'Working...';
+            // Hide corner icon (spinning one in processing section replaces it)
+            const baIcon = document.getElementById('ba-icon-wrap');
+            if (baIcon) baIcon.style.display = 'none';
+        }
+
+        function hideBravoAssistProcessing() {
+            const el = document.getElementById('bravo-assist-processing');
+            if (el) el.classList.add('hidden');
+            // Restore corner icon
+            const baIconWrap = document.getElementById('ba-icon-wrap');
+            if (baIconWrap) baIconWrap.style.display = '';
+        }
+
+        function listenForBravoAssistAnswer() {
+            const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognitionAPI) return;
+            const tempRec = new SpeechRecognitionAPI();
+            tempRec.continuous = false;
+            tempRec.interimResults = false;
+            tempRec.onresult = (event) => {
+                const answerInput = document.getElementById('bravo-assist-answer-input');
+                if (answerInput) answerInput.value = event.results[0][0].transcript.trim();
+            };
+            try { tempRec.start(); } catch(e) {}
         }
 
         function setupQuestionRecognition() {
@@ -18805,6 +19949,7 @@ ${getTapLanguageDirective()}
                     board_word_options: [],
                     llm_prompt: `The partner said: "${question}". Generate short words and phrases the AAC user can say in response.`,
                     prompt_category: 'conversational response',
+                    fitzgeraldColorCoding: !!(tapConfig?.fitzgeraldColorCodingEnabled),
                 };
 
                 currentCategory = wakeWordCategory;
@@ -19016,6 +20161,55 @@ ${getTapLanguageDirective()}
                 }
             });
         }
+
+        // Bravo Assist modal events
+        const baPinCancel = document.getElementById('bravo-assist-pin-cancel');
+        if (baPinCancel) baPinCancel.addEventListener('click', closeBravoAssistModal);
+        const baClose = document.getElementById('bravo-assist-close');
+        const baCancel = document.getElementById('bravo-assist-cancel');
+        const baTryAgain = document.getElementById('bravo-assist-try-again');
+        const baQuestionCancel = document.getElementById('bravo-assist-question-cancel');
+        // Answer readback confirm buttons
+        const baAnswerTryAgain = document.getElementById('bravo-assist-answer-try-again');
+        const baAnswerCancel = document.getElementById('bravo-assist-answer-cancel');
+        // Final confirmation buttons
+        const baFinalCancel = document.getElementById('bravo-assist-final-cancel');
+        const baFinalChange = document.getElementById('bravo-assist-final-change');
+        const baFinalConfirm = document.getElementById('bravo-assist-final-confirm');
+
+        if (baClose) baClose.addEventListener('click', closeBravoAssistModal);
+        if (baCancel) baCancel.addEventListener('click', closeBravoAssistModal);
+        if (baTryAgain) baTryAgain.addEventListener('click', () => {
+            const cmdEl = document.getElementById('bravo-assist-command-text');
+            const statusEl = document.getElementById('bravo-assist-status');
+            if (cmdEl) cmdEl.textContent = '';
+            if (statusEl) statusEl.textContent = 'Listening for your command...';
+            startBravoAssistCommandListening();
+        });
+        if (baQuestionCancel) baQuestionCancel.addEventListener('click', closeBravoAssistModal);
+        // Answer readback
+        if (baAnswerTryAgain) baAnswerTryAgain.addEventListener('click', () => {
+            document.getElementById('bravo-assist-answer-confirm-section').classList.add('hidden');
+            showBravoAssistQuestion();
+        });
+        if (baAnswerCancel) baAnswerCancel.addEventListener('click', closeBravoAssistModal);
+        // Final confirmation
+        if (baFinalCancel) baFinalCancel.addEventListener('click', closeBravoAssistModal);
+        if (baFinalChange) baFinalChange.addEventListener('click', () => {
+            // Restart from the command input step
+            bravoAssistPendingOperation = null;
+            bravoAssistQuestionIndex = 0;
+            bravoAssistPendingAnswer = '';
+            document.getElementById('bravo-assist-final-section').classList.add('hidden');
+            document.getElementById('bravo-assist-command-section').classList.remove('hidden');
+            document.getElementById('bravo-assist-command-text').textContent = '';
+            const statusEl = document.getElementById('bravo-assist-status');
+            if (statusEl) statusEl.textContent = 'What kind of change would you like to make?';
+            announce("What kind of change would you like to make?", "system", false).then(() => {
+                startBravoAssistCommandListening();
+            });
+        });
+        if (baFinalConfirm) baFinalConfirm.addEventListener('click', executeBravoAssistOperation);
 
         // Switch user functionality
         if (switchUserButton) {
