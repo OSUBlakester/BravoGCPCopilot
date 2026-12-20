@@ -18066,7 +18066,7 @@ ${getTapLanguageDirective()}
                         phraseToAdd = `${currentWordsPrompt} ${effectiveText}`;
                         phraseToAnnounce = phraseToAdd;
                     } else {
-                        phraseToAdd = effectiveText;
+                        phraseToAdd = hasExplicitSpeech ? effectiveAnnouncement : effectiveText;
                         phraseToAnnounce = effectiveAnnouncement;
                     }
 
@@ -20473,13 +20473,36 @@ ${getTapLanguageDirective()}
             const sourceLocaleOverride = normalizeLocaleTag(String(options.sourceLocaleOverride || tapTargetLocale || 'en-US')) || 'en-US';
             const localizedText = await translateTapRuntimeLine(textToAnnounce, languageCodeOverride, sourceLocaleOverride);
             console.log(`🔊 ANNOUNCE: "${localizedText.substring(0, 50)}..." (Type: ${announcementType})`);
-            
+
             // Initialize audio context if not already done
             if (!audioContextInitialized) {
                 console.warn("🔊 Audio context not initialized - calling enableSpeechSynthesis");
                 enableSpeechSynthesis();
             }
-            
+
+            // Joke detection: split "setup? punchline." with a 1.5s pause between parts
+            const jokePattern = /^(.+\?)\s+(.+)$/;
+            const jokeMatch = localizedText.match(jokePattern);
+            if (jokeMatch) {
+                const setup = jokeMatch[1].trim();
+                const punchline = jokeMatch[2].trim();
+                const voiceOpts = {
+                    voiceNameOverride: options.voiceNameOverride || getEffectiveTapPartnerVoice() || null,
+                    speechRateOverride: options.speechRateOverride || null,
+                    languageCodeOverride,
+                    volumeMultiplier: typeof options.volumeMultiplier === 'number' ? options.volumeMultiplier : 1.0,
+                };
+                await new Promise((resolve, reject) => {
+                    announcementQueue.push({ textToAnnounce: setup, announcementType, recordHistory: false, ...voiceOpts, resolve, reject });
+                    processAnnouncementQueue();
+                });
+                await new Promise(resolve => setTimeout(resolve, 1500));
+                return new Promise((resolve, reject) => {
+                    announcementQueue.push({ textToAnnounce: punchline, announcementType, recordHistory, ...voiceOpts, resolve, reject });
+                    processAnnouncementQueue();
+                });
+            }
+
             return new Promise((resolve, reject) => {
                 announcementQueue.push({
                     textToAnnounce: localizedText,

@@ -1933,19 +1933,7 @@ CATEGORY_STATIC_POOLS = {
         'river', 'mountain', 'corner', 'desk', 'bed', 'chair', 'table', 'seat', 'room', 'space',
         'location', 'address', 'destination', 'ocean',
     ],
-    "jokes": [
-        'funny', 'laugh', 'tell a joke', 'knock knock', 'who is there', 'ha ha', 'silly', 'smile',
-        'giggle', 'that is funny', 'make me laugh', 'lol', 'chuckle', 'humor', 'riddle', 'punchline',
-        'playful', 'trick', 'joke book', 'grin', 'goofy', 'hilarious', 'witty', 'comedian',
-        'clown', 'cartoon', 'comic', 'funny face', 'joker', 'prankster', 'wacky', 'laughing out loud',
-        'entertaining', 'amusing', 'cheer', 'joy', 'snicker', 'beam', 'guffaw', 'pun',
-        'wordplay', 'gag', 'jester', 'wisecrack', 'banter', 'fun conversation', 'happy thoughts', 'spoof',
-        'parody', 'satire', 'irony', 'sarcasm', 'puppet', 'magic trick', 'balloon animal', 'circus',
-        'party', 'fun times', 'good humor', 'giggle fit', 'tickle', 'prank', 'jest', 'performance',
-        'magician', 'fool', 'giggle water', 'tickle monster', 'laugh track', 'giggle box', 'smile line', 'smirk',
-        'smile makers', 'joke teller', 'laughter is medicine', 'entertainment', 'chucklehead', 'silly billy', 'buffoon', 'double entendre',
-        'practical joke', 'chitchat', 'banter talk', 'fun words',
-    ],
+    "jokes": [],  # Populated at profile creation from the Firestore jokes database (label=summary, speech_text=full joke)
     "about_me": [
         'my name is', 'I am', 'I like', 'I love', 'I want', 'I need', 'I feel', 'I can', 'I am happy', 'I am sad',
         'I am tired', 'I am hungry', 'I am thirsty', 'my family', 'my mom', 'my dad', 'my friend', 'my school', 'my teacher', 'my pet',

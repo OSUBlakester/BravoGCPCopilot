@@ -9516,12 +9516,53 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
                 # Any word that matches a board in all_board_by_pool_key gets navigate;
                 # everything else gets do_nothing. This applies to ALL boards, not just
                 # Home/Actions — so e.g. Greetings "hello" navigates to nav_sub_hello.
+                # Populate jokes board from Firestore (before scratch_pools loop so it isn't overwritten)
+                for board in new_tap_config.get('boards', []):
+                    if not isinstance(board, dict):
+                        continue
+                    if _pool_key(str(board.get('prompt_category') or '')) != 'jokes':
+                        continue
+                    if board.get('buttons'):
+                        continue
+                    try:
+                        jokes_list = await jokes_db.get_all_jokes(include_disabled=False)
+                        joke_buttons = []
+                        for idx, joke in enumerate(jokes_list):
+                            summary = (joke.get('summary') or '').strip()
+                            text = (joke.get('text') or '').strip()
+                            if not summary or not text:
+                                continue
+                            joke_buttons.append({
+                                'id': f"joke_{idx}_{board['id']}",
+                                'label': summary,
+                                'speech_text': text,
+                                'button_type': 'static',
+                                'board_id': board['id'],
+                                'pool_index': idx,
+                                'row': (idx // grid_cols) if idx < max_buttons else None,
+                                'col': (idx % grid_cols) if idx < max_buttons else None,
+                                'hidden': False,
+                                'action_type': 'do_nothing',
+                                'after_selection': 'do_nothing',
+                                'background_color': '#FFFFFF',
+                                'text_color': '#000000',
+                                'image_url': None,
+                                'sentiment': 'positive',
+                            })
+                        if joke_buttons:
+                            board['buttons'] = joke_buttons
+                            logging.info(f"Populated jokes board with {len(joke_buttons)} jokes")
+                    except Exception as _je:
+                        logging.warning(f"Could not populate jokes board from Firestore: {_je}")
+
                 for board in new_tap_config.get('boards', []):
                     if not isinstance(board, dict):
                         continue
                     if not (board.get('board_type') == 'static' and static_rows > 0 and not board.get('buttons') and CATEGORY_STATIC_POOLS):
                         continue
                     bpk = _pool_key(str(board.get('prompt_category') or ''))
+                    if bpk == 'jokes':
+                        continue  # jokes board handled above from Firestore
                     if not CATEGORY_STATIC_POOLS.get(bpk):
                         bpk = _pool_key(str(board.get('label') or ''))
                     pool = CATEGORY_STATIC_POOLS.get(bpk, [])
@@ -20098,6 +20139,52 @@ async def get_contextual_jokes_endpoint(
         return JSONResponse(content={"success": False, "error": str(e)}, status_code=500)
 
 
+@app.get("/api/jokes/for-tap")
+async def get_jokes_for_tap(
+    limit: int = 40,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)] = None
+):
+    """Return jokes formatted as tap interface buttons: label=summary, speech_text=full joke text."""
+    try:
+        aac_user_id = current_ids.get("aac_user_id", "") if current_ids else ""
+        account_id = current_ids.get("account_id", "") if current_ids else ""
+
+        limit = max(1, min(84, int(limit)))
+
+        user_current = await load_firestore_document(
+            account_id=account_id,
+            aac_user_id=aac_user_id,
+            doc_subpath="info/current_state",
+            default_data=DEFAULT_USER_CURRENT.copy()
+        )
+
+        jokes = await jokes_db.get_contextual_jokes(
+            location=user_current.get("location", ""),
+            people=user_current.get("people", ""),
+            activity=user_current.get("activity", ""),
+            limit=limit
+        )
+
+        buttons = []
+        for joke in jokes:
+            summary = (joke.get("summary") or "").strip()
+            text = (joke.get("text") or "").strip()
+            if not summary or not text:
+                continue
+            buttons.append({
+                "id": joke.get("id", ""),
+                "label": summary,
+                "speech_text": text,
+                "button_type": "joke",
+                "image_url": None
+            })
+
+        return JSONResponse(content={"buttons": buttons, "count": len(buttons)})
+    except Exception as e:
+        logging.error(f"Error fetching jokes for tap: {e}", exc_info=True)
+        return JSONResponse(content={"buttons": [], "error": str(e)}, status_code=500)
+
+
 @app.post("/api/jokes/add")
 async def add_joke_endpoint(
     request: AddJokeRequest,
@@ -25607,8 +25694,56 @@ async def _assign_images_to_tap_config(
         default_action   = 'use_ai' if settings.get('useBravoBuild') else (str(settings.get('defaultButtonAction') or 'do_nothing').strip() or 'do_nothing')
 
         backfill_changed = False
+
+        # Populate the Jokes board from Firestore if it has no buttons yet
+        for board in (fresh_config.get('boards') or []):
+            if not isinstance(board, dict):
+                continue
+            bpk = _pool_key(str(board.get('prompt_category') or ''))
+            if bpk != 'jokes':
+                continue
+            existing_btns = [b for b in (board.get('buttons') or []) if isinstance(b, dict)]
+            if existing_btns:
+                continue  # already populated
+            try:
+                jokes = await jokes_db.get_all_jokes(include_disabled=False)
+                max_on_page = static_rows * grid_cols
+                joke_buttons = []
+                for idx, joke in enumerate(jokes):
+                    summary = (joke.get('summary') or '').strip()
+                    text = (joke.get('text') or '').strip()
+                    if not summary or not text:
+                        continue
+                    joke_buttons.append({
+                        'id': f"joke_{idx}_{board['id']}",
+                        'label': summary,
+                        'speech_text': text,
+                        'button_type': 'static',
+                        'board_id': board['id'],
+                        'pool_index': idx,
+                        'row': (idx // grid_cols) if idx < max_on_page else None,
+                        'col': (idx % grid_cols) if idx < max_on_page else None,
+                        'hidden': False,
+                        'action_type': 'do_nothing',
+                        'after_selection': 'do_nothing',
+                        'background_color': '#FFFFFF',
+                        'text_color': '#000000',
+                        'image_url': None,
+                        'sentiment': 'positive',
+                    })
+                if joke_buttons:
+                    board['buttons'] = joke_buttons
+                    board['board_type'] = 'static'
+                    backfill_changed = True
+                    logging.info(f"Populated jokes board with {len(joke_buttons)} jokes for {account_id}/{aac_user_id}")
+            except Exception as _je:
+                logging.warning(f"Could not populate jokes board: {_je}")
+
         for board in (fresh_config.get('boards') or []):
             if not isinstance(board, dict) or board.get('board_type') != 'static':
+                continue
+            # Jokes board is populated from Firestore above — skip scratch_pools backfill for it
+            if _pool_key(str(board.get('prompt_category') or '')) == 'jokes':
                 continue
             existing = board.get('buttons') or []
             pool_btns = [b for b in existing if isinstance(b, dict) and b.get('pool_index') is not None]
@@ -27606,6 +27741,7 @@ def ensure_tap_boards_structure(
             'custom_audio_file': button_node.get('custom_audio_file'),
             'background_color': button_node.get('background_color', '#FFFFFF'),
             'text_color': button_node.get('text_color', '#000000'),
+            'special_function': button_node.get('special_function'),
             'children': [],
         }
 
@@ -30162,6 +30298,25 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
             "prompt_examples": None,
             "children": [],
             "hidden": False,
+            "prompt_topic": None,
+            "background_color": "#FFFFFF"
+        },
+        {
+            "text_color": "#000000",
+            "special_function": None,
+            "custom_audio_file": None,
+            "words_prompt": None,
+            "id": "jokes_btn",
+            "prompt_exclusions": None,
+            "speech_text": None,
+            "prompt_category": "jokes",
+            "llm_prompt": None,
+            "static_options": None,
+            "label": "Jokes",
+            "image_url": None,
+            "prompt_examples": None,
+            "hidden": False,
+            "children": [],
             "prompt_topic": None,
             "background_color": "#FFFFFF"
         },
