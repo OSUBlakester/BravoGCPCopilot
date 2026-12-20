@@ -30335,7 +30335,27 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
             "image_url": None,
             "prompt_examples": None,
             "hidden": False,
-            "children": [],
+            "children": [
+                {
+                    "text_color": "#000000",
+                    "special_function": "clear_location",
+                    "custom_audio_file": None,
+                    "words_prompt": None,
+                    "id": "no_location_btn",
+                    "prompt_exclusions": None,
+                    "speech_text": None,
+                    "prompt_category": "no_location",
+                    "llm_prompt": None,
+                    "static_options": None,
+                    "label": "No Location",
+                    "image_url": None,
+                    "prompt_examples": None,
+                    "hidden": False,
+                    "children": [],
+                    "prompt_topic": None,
+                    "background_color": "#FFFFFF"
+                }
+            ],
             "prompt_topic": None,
             "background_color": "#FFFFFF"
         },
@@ -31095,6 +31115,28 @@ async def activate_location_board(
         raise
     except Exception as e:
         logging.error(f"Error activating location board {board_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/tap-interface/location/clear")
+async def clear_location(
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """Clear the current location, people, and activity fields."""
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+    try:
+        current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT) or {}
+        current_state["location"] = ""
+        current_state["people"] = ""
+        current_state["activity"] = ""
+        from datetime import datetime as _dt_cl, timezone as _tz_cl
+        current_state["saved_at"] = _dt_cl.now(_tz_cl.utc).isoformat()
+        await save_firestore_document(account_id, aac_user_id, "info/current_state", current_state)
+        await cache_manager.invalidate_cache(account_id, aac_user_id)
+        return JSONResponse(content={"success": True})
+    except Exception as e:
+        logging.error(f"Error clearing location: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 

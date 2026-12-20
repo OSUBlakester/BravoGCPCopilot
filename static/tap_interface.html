@@ -15733,6 +15733,11 @@ VARIETY RULES:
                 window.location.href = '/static/games.html';
                 return;
             }
+            if (category.special_function === 'clear_location') {
+                authenticatedFetch('/api/tap-interface/location/clear', { method: 'POST' })
+                    .catch(() => {});
+                // Navigate to this board normally (shows generic dynamic options with no location context)
+            }
             if (category.special_function === 'location_picker') {
                 // Let the standard children modal handle location pages
                 if (category.children && category.children.length > 0) {
