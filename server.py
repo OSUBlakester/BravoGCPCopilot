@@ -37340,9 +37340,32 @@ async def add_missing_defaults(
     settings = await load_settings_from_file(account_id, aac_user_id)
     use_hybrid = settings.get("useHybridPages", False)
     default_config = create_default_tap_config(account_id, aac_user_id, use_hybrid_pages=use_hybrid)
+    default_config, _ = normalize_compose_tap_config(default_config)
+    default_config, _ = ensure_tap_boards_structure(default_config, use_hybrid_pages=use_hybrid)
 
-    # Build lookup of default buttons by id
-    default_by_id = {str(b.get('id') or ''): b for b in (default_config.get('buttons') or []) if isinstance(b, dict)}
+    # Build lookups from default config
+    default_btn_by_id = {str(b.get('id') or ''): b for b in (default_config.get('buttons') or []) if isinstance(b, dict)}
+    default_board_by_btn_id: Dict[str, Dict] = {}
+    for board in (default_config.get('boards') or []):
+        if isinstance(board, dict) and str(board.get('source_button_id') or ''):
+            default_board_by_btn_id[str(board['source_button_id'])] = board
+    # Also match by prompt_category / label
+    default_board_by_pool: Dict[str, Dict] = {}
+    for board in (default_config.get('boards') or []):
+        if isinstance(board, dict):
+            pk = _pool_key(str(board.get('prompt_category') or board.get('label') or ''))
+            if pk:
+                default_board_by_pool[pk] = board
+
+    default_menu_by_btn_id: Dict[str, Dict] = {}
+    def _collect_default_menu(items):
+        for item in (items or []):
+            if isinstance(item, dict):
+                src = str(item.get('source_button_id') or '').strip()
+                if src:
+                    default_menu_by_btn_id[src] = item
+                _collect_default_menu(item.get('children') or [])
+    _collect_default_menu(default_config.get('boards_menu') or [])
 
     user_config = await load_tap_nav_config(account_id, aac_user_id)
     if not user_config:
@@ -37351,89 +37374,115 @@ async def add_missing_defaults(
     user_config, _ = normalize_compose_tap_config(user_config)
     user_config, _ = ensure_tap_boards_structure(user_config, use_hybrid_pages=use_hybrid)
 
-    added = 0
-    new_button_ids = []
-    for item_id in request_data.item_ids:
-        default_btn = default_by_id.get(str(item_id))
-        if not default_btn:
-            continue
-
-        # Append to legacy buttons list
-        buttons = user_config.setdefault('buttons', [])
-        buttons.append(dict(default_btn))
-
-        # Rebuild boards/menu from updated buttons
-        user_config, _ = normalize_compose_tap_config(user_config)
-        user_config, _ = ensure_tap_boards_structure(user_config, use_hybrid_pages=use_hybrid)
-        new_button_ids.append(item_id)
-        added += 1
-
-    if added == 0:
-        return {"added": 0}
-
-    # Populate new boards from scratch pools / Firestore jokes
     grid_cols = int(settings.get('gridColumns', 6) or 6)
     tap_words_rows = int(settings.get('tapWordsRows', 4) or 4)
     tap_dynamic_rows = int(settings.get('tapDynamicRows', 0) or 0)
     static_rows = max(0, tap_words_rows - tap_dynamic_rows)
     max_buttons = static_rows * grid_cols
 
-    # Populate jokes board from Firestore if newly added
-    for board in (user_config.get('boards') or []):
-        if not isinstance(board, dict):
-            continue
-        if _pool_key(str(board.get('prompt_category') or '')) != 'jokes':
-            continue
-        if board.get('buttons'):
-            continue
-        try:
-            jokes_list = await jokes_db.get_all_jokes(include_disabled=False)
-            joke_buttons = []
-            for idx, joke in enumerate(jokes_list):
-                summary = (joke.get('summary') or '').strip()
-                text = (joke.get('text') or '').strip()
-                if not summary or not text:
-                    continue
-                joke_buttons.append({
-                    'id': f"joke_{idx}_{board['id']}",
-                    'label': summary,
-                    'speech_text': text,
-                    'button_type': 'static',
-                    'board_id': board['id'],
-                    'pool_index': idx,
-                    'row': (idx // grid_cols) if idx < max_buttons else None,
-                    'col': (idx % grid_cols) if idx < max_buttons else None,
-                    'hidden': False,
-                    'action_type': 'do_nothing',
-                    'after_selection': 'do_nothing',
-                    'background_color': '#FFFFFF',
-                    'text_color': '#000000',
-                    'image_url': None,
-                    'sentiment': 'positive',
-                })
-            if joke_buttons:
-                board['buttons'] = joke_buttons
-        except Exception as _je:
-            logging.warning(f"Could not populate jokes board in add_missing_defaults: {_je}")
+    added = 0
+    new_button_ids = []
 
-    # Populate other new boards from scratch pools
-    for board in (user_config.get('boards') or []):
-        if not isinstance(board, dict) or board.get('board_type') != 'static':
+    for item_id in request_data.item_ids:
+        item_id = str(item_id)
+        default_btn = default_btn_by_id.get(item_id)
+        if not default_btn:
             continue
-        if board.get('buttons'):
-            continue
-        bpk = _pool_key(str(board.get('prompt_category') or ''))
-        if bpk == 'jokes':
-            continue
-        pool = CATEGORY_STATIC_POOLS.get(bpk) or CATEGORY_STATIC_POOLS.get(_pool_key(str(board.get('label') or '')), [])
-        if not pool:
-            continue
-        buttons = []
-        for idx, word in enumerate(pool):
-            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'do_nothing', pool_key=bpk)
-            buttons.append(btn)
-        if buttons:
-            board['buttons'] = buttons
+
+        # --- 1. Create and add the board ---
+        default_board = default_board_by_btn_id.get(item_id)
+        if not default_board:
+            # Fallback: match by pool key from button's prompt_category/label
+            pk = _pool_key(str(default_btn.get('prompt_category') or default_btn.get('label') or ''))
+            default_board = default_board_by_pool.get(pk)
+
+        new_board_id = None
+        if default_board:
+            new_board = dict(default_board)
+            new_board['buttons'] = []  # will be populated below
+            user_config.setdefault('boards', []).append(new_board)
+            new_board_id = new_board.get('id')
+
+            # Populate board buttons
+            bpk = _pool_key(str(new_board.get('prompt_category') or ''))
+            if bpk == 'jokes':
+                try:
+                    jokes_list = await jokes_db.get_all_jokes(include_disabled=False)
+                    joke_buttons = []
+                    for idx, joke in enumerate(jokes_list):
+                        summary = (joke.get('summary') or '').strip()
+                        text = (joke.get('text') or '').strip()
+                        if not summary or not text:
+                            continue
+                        joke_buttons.append({
+                            'id': f"joke_{idx}_{new_board_id}",
+                            'label': summary,
+                            'speech_text': text,
+                            'button_type': 'static',
+                            'board_id': new_board_id,
+                            'pool_index': idx,
+                            'row': (idx // grid_cols) if idx < max_buttons else None,
+                            'col': (idx % grid_cols) if idx < max_buttons else None,
+                            'hidden': False,
+                            'action_type': 'do_nothing',
+                            'after_selection': 'do_nothing',
+                            'background_color': '#FFFFFF',
+                            'text_color': '#000000',
+                            'image_url': None,
+                            'sentiment': 'positive',
+                        })
+                    new_board['buttons'] = joke_buttons
+                except Exception as _je:
+                    logging.warning(f"Could not populate jokes board in add_missing_defaults: {_je}")
+            else:
+                pool = CATEGORY_STATIC_POOLS.get(bpk) or CATEGORY_STATIC_POOLS.get(_pool_key(str(new_board.get('label') or '')), [])
+                if pool:
+                    buttons = []
+                    for idx, word in enumerate(pool):
+                        btn = _make_pool_button_entry(idx, word, new_board_id, idx >= max_buttons, grid_cols, 'do_nothing', pool_key=bpk)
+                        buttons.append(btn)
+                    new_board['buttons'] = buttons
+
+        # --- 2. Add the menu entry ---
+        default_menu_item = default_menu_by_btn_id.get(item_id)
+        if default_menu_item:
+            new_menu_item = dict(default_menu_item)
+            if new_board_id:
+                new_menu_item['board_id'] = new_board_id
+            new_menu_item['children'] = []  # children added separately if needed
+            user_config.setdefault('boards_menu', []).append(new_menu_item)
+        elif default_btn:
+            # Build a minimal menu entry from the button definition
+            slug = _sanitize_board_slug(item_id or default_btn.get('label') or 'button')
+            new_menu_item = {
+                'id': f"menu_{slug}",
+                'label': default_btn.get('label', ''),
+                'board_id': new_board_id,
+                'source': 'legacy_category',
+                'source_button_id': item_id,
+                'sort_order': len(user_config.get('boards_menu', [])),
+                'hidden': bool(default_btn.get('hidden', False)),
+                'image_url': default_btn.get('image_url'),
+                'speech_text': default_btn.get('speech_text'),
+                'background_color': default_btn.get('background_color', '#FFFFFF'),
+                'text_color': default_btn.get('text_color', '#000000'),
+                'special_function': default_btn.get('special_function'),
+                'children': [],
+            }
+            user_config.setdefault('boards_menu', []).append(new_menu_item)
+
+        # --- 3. Also append to legacy buttons for consistency ---
+        user_config.setdefault('buttons', []).append(dict(default_btn))
+
+        new_button_ids.append(item_id)
+        added += 1
+
+    if added == 0:
+        return {"added": 0}
+
+    # Rebuild legacy buttons from updated boards_menu for consistency
+    user_config['buttons'] = compose_legacy_buttons_from_boards_menu(user_config)
+    user_config['boards_schema_version'] = 1
 
     await save_tap_nav_config(account_id, aac_user_id, user_config)
 
