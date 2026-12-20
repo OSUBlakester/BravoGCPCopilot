@@ -37400,6 +37400,11 @@ async def add_missing_defaults(
         if default_board:
             new_board = dict(default_board)
             new_board['buttons'] = []  # will be populated below
+            new_board['dynamic_rows'] = tap_dynamic_rows  # carry user's current setting
+            new_board['board_type'] = 'static'  # static boards support dynamic rows via dynamic_rows field
+            # Carry words_prompt from the default button (e.g. Help board has a custom words prompt)
+            if not new_board.get('words_prompt') and default_btn.get('words_prompt'):
+                new_board['words_prompt'] = default_btn['words_prompt']
             user_config.setdefault('boards', []).append(new_board)
             new_board_id = new_board.get('id')
 
