@@ -573,6 +573,9 @@
             margin-left: 0;
             margin-right: 0;
         }
+        .main-grid.has-grid-action-toolbar {
+            grid-template-columns: 1.35fr 8.65fr 56px;
+        }
 
         .categories-column {
             display: flex;
@@ -668,6 +671,68 @@
             scrollbar-width: thin;
             scrollbar-color: #ccc #f0f0f0;
             height: 100%;
+        }
+
+        /* Grid Action Toolbar */
+        .grid-action-toolbar {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 2px;
+            height: 100%;
+            overflow-y: auto;
+            scrollbar-width: none;
+        }
+        .grid-action-toolbar::-webkit-scrollbar { display: none; }
+        .gat-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 50px;
+            min-height: 44px;
+            border-radius: 6px;
+            border: none;
+            cursor: pointer;
+            padding: 4px 2px;
+            gap: 2px;
+            transition: filter 0.15s, transform 0.1s;
+        }
+        .gat-btn:active { transform: scale(0.94); }
+        .gat-btn-label {
+            font-size: 1rem;
+            font-weight: 700;
+            font-family: monospace;
+            color: white;
+            line-height: 1;
+        }
+        .gat-btn-sub {
+            font-size: 0.6rem;
+            color: white;
+            line-height: 1;
+        }
+        .gat-icon { font-size: 1rem; color: white; }
+        .gat-btn-past    { background: linear-gradient(to bottom, #fb923c, #f97316); }
+        .gat-btn-plural  { background: linear-gradient(to bottom, #60a5fa, #3b82f6); }
+        .gat-btn-sort    { background: linear-gradient(to bottom, #a78bfa, #8b5cf6); }
+        .gat-btn-filter  { background: linear-gradient(to bottom, #34d399, #059669); }
+        .gat-btn-find    { background: linear-gradient(to bottom, #22d3ee, #0891b2); }
+        .gat-btn-positive { background: linear-gradient(to bottom, #4ade80, #16a34a); }
+        .gat-btn-negative { background: linear-gradient(to bottom, #f87171, #dc2626); }
+        .gat-btn[data-active="true"] {
+            outline: 2px solid white;
+            filter: brightness(1.1);
+        }
+        .gat-btn-disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+        .gat-divider {
+            width: 36px;
+            height: 1px;
+            background: #cbd5e1;
+            margin: 2px 0;
         }
 
         .llm-static-options {
@@ -1818,6 +1883,47 @@
                         <!-- Word options will appear here -->
                     </div>
                 </div>
+            </div>
+
+            <!-- Grid Action Toolbar (right side) -->
+            <div id="grid-action-toolbar" class="grid-action-toolbar" style="display:none;">
+                <!-- Past Tense -->
+                <button class="gat-btn gat-btn-past" id="gat-past-btn" title="Toggle past tense" data-active="false">
+                    <span class="gat-btn-label">-d</span>
+                    <span class="gat-btn-sub">Past</span>
+                </button>
+                <!-- Plural -->
+                <button class="gat-btn gat-btn-plural" id="gat-plural-btn" title="Toggle plural" data-active="false">
+                    <span class="gat-btn-label">-s</span>
+                    <span class="gat-btn-sub">Plural</span>
+                </button>
+                <div class="gat-divider"></div>
+                <!-- Sort A-Z -->
+                <button class="gat-btn gat-btn-sort" id="gat-sort-btn" title="Sort A–Z" data-active="false">
+                    <i class="fas fa-sort-alpha-down gat-icon"></i>
+                    <span class="gat-btn-sub">Sort</span>
+                </button>
+                <!-- Filter by Letter -->
+                <button class="gat-btn gat-btn-filter" id="gat-filter-btn" title="Filter by letter" data-active="false">
+                    <i class="fas fa-filter gat-icon"></i>
+                    <span class="gat-btn-sub" id="gat-filter-label">Filter</span>
+                </button>
+                <!-- Find Word -->
+                <button class="gat-btn gat-btn-find" id="gat-find-btn" title="Find word">
+                    <i class="fas fa-search gat-icon"></i>
+                    <span class="gat-btn-sub">Find</span>
+                </button>
+                <div class="gat-divider"></div>
+                <!-- Positive sentiment filter -->
+                <button class="gat-btn gat-btn-positive" id="gat-positive-btn" title="Filter positive options" data-active="false">
+                    <i class="fas fa-thumbs-up gat-icon"></i>
+                    <span class="gat-btn-sub">+</span>
+                </button>
+                <!-- Negative sentiment filter -->
+                <button class="gat-btn gat-btn-negative" id="gat-negative-btn" title="Filter negative options" data-active="false">
+                    <i class="fas fa-thumbs-down gat-icon"></i>
+                    <span class="gat-btn-sub">-</span>
+                </button>
             </div>
         </div>
         </div>
@@ -4393,6 +4499,8 @@
                 pluralBtn.classList.toggle('variant-toggle-active', variantMode === 'plural');
                 pluralBtn.setAttribute('aria-pressed', String(variantMode === 'plural'));
             }
+            // Keep Grid Action Toolbar variant buttons in sync
+            gatSyncVariantButtons();
         }
 
         // Read the displayed label from a button.
@@ -4486,20 +4594,21 @@
                     }
                     const orig = btn.dataset.variantOriginal;
                     if (!orig) continue;
-                    if (variantCache.has(orig)) continue; // already resolved
+                    const cacheKey = `${variantMode}:${orig}`;
+                    if (variantCache.has(cacheKey)) continue; // already resolved for this mode
 
                     // 1. Stored on button
                     const stored = variantMode === 'past' ? btn.dataset.pastTense : btn.dataset.plural;
-                    if (stored) { variantCache.set(orig, stored); continue; }
+                    if (stored) { variantCache.set(cacheKey, stored); continue; }
 
                     // 2. Client-side lookup (case-insensitive key)
                     const lookup = COMMON_WORD_VARIANTS[orig.toLowerCase()];
                     const lookupVal = lookup ? (variantMode === 'past' ? lookup.past : lookup.plural) : null;
-                    if (lookupVal) { variantCache.set(orig, lookupVal); continue; }
+                    if (lookupVal) { variantCache.set(cacheKey, lookupVal); continue; }
 
                     // 2b. Client-side phrase resolver for multi-word patterns
                     const phraseVariant = resolveVariantPhrase(orig, variantMode);
-                    if (phraseVariant) { variantCache.set(orig, phraseVariant); continue; }
+                    if (phraseVariant) { variantCache.set(cacheKey, phraseVariant); continue; }
 
                     // 3. Queue for LLM
                     wordsForLlm.push(orig);
@@ -4517,7 +4626,7 @@
                             const data = await res.json();
                             for (const [word, variant] of Object.entries(data.variants || {})) {
                                 // Only cache if the LLM actually changed the word
-                                if (variant && variant !== word) variantCache.set(word, variant);
+                                if (variant && variant !== word) variantCache.set(`${variantMode}:${word}`, variant);
                             }
                         }
                     } catch (e) {
@@ -4529,7 +4638,7 @@
                 for (const btn of buttons) {
                     const orig = btn.dataset.variantOriginal;
                     if (!orig) continue;
-                    const variant = variantCache.get(orig);
+                    const variant = variantCache.get(`${variantMode}:${orig}`);
                     if (variant && variant !== orig) {
                         applyVariantLabelToButton(btn, variant, false);
                     }
@@ -6168,6 +6277,9 @@
                 // Apply action button toolbar configuration (order + visibility)
                 applyActionButtonConfig(settings ? settings.actionButtonConfig : null);
 
+                // Apply Grid Action Toolbar
+                applyGridActionToolbar(settings ? settings.showGridActionToolbar === true : false);
+
             } catch (error) {
                 console.error('Error loading user settings:', error);
                 // Use defaults on error
@@ -6220,6 +6332,363 @@
             });
         }
 
+        // -------------------------------------------------------------------------
+        // Grid Action Toolbar
+        // -------------------------------------------------------------------------
+        let gatSortAZ = false;
+        let gatFilterLetter = null; // null or 'A'-'Z'
+        let gatSentimentFilter = null; // null, 'positive', or 'negative'
+
+        function applyGridActionToolbar(enabled) {
+            const toolbar = document.getElementById('grid-action-toolbar');
+            const mainGrid = document.querySelector('.main-grid');
+            if (!toolbar || !mainGrid) return;
+
+            if (enabled) {
+                toolbar.style.display = 'flex';
+                mainGrid.classList.add('has-grid-action-toolbar');
+                // Hide past/plural from action toolbar — they live in the grid toolbar now
+                const pastBtn = document.getElementById('past-tense-toggle-btn');
+                const pluralBtn = document.getElementById('plural-toggle-btn');
+                if (pastBtn) pastBtn.style.display = 'none';
+                if (pluralBtn) pluralBtn.style.display = 'none';
+                initGridActionToolbar();
+            } else {
+                toolbar.style.display = 'none';
+                mainGrid.classList.remove('has-grid-action-toolbar');
+            }
+        }
+
+        function initGridActionToolbar() {
+            const pastBtn    = document.getElementById('gat-past-btn');
+            const pluralBtn  = document.getElementById('gat-plural-btn');
+            const sortBtn    = document.getElementById('gat-sort-btn');
+            const filterBtn  = document.getElementById('gat-filter-btn');
+            const findBtn    = document.getElementById('gat-find-btn');
+
+            if (pastBtn) {
+                pastBtn.addEventListener('click', () => toggleVariantMode('past'));
+            }
+            if (pluralBtn) {
+                pluralBtn.addEventListener('click', () => toggleVariantMode('plural'));
+            }
+            if (sortBtn) {
+                sortBtn.addEventListener('click', () => {
+                    gatSortAZ = !gatSortAZ;
+                    sortBtn.dataset.active = String(gatSortAZ);
+                    if (gatSortAZ) {
+                        // Reset filter when sorting
+                        gatFilterLetter = null;
+                        gatUpdateFilterButton();
+                    }
+                    gatApplyDisplayTransforms();
+                });
+            }
+            if (filterBtn) {
+                filterBtn.addEventListener('click', () => gatShowLetterPicker());
+            }
+            if (findBtn) {
+                findBtn.addEventListener('click', () => gatShowFindDialog());
+            }
+            const positiveBtn = document.getElementById('gat-positive-btn');
+            const negativeBtn = document.getElementById('gat-negative-btn');
+            if (positiveBtn) {
+                positiveBtn.addEventListener('click', () => gatToggleSentimentFilter('positive'));
+            }
+            if (negativeBtn) {
+                negativeBtn.addEventListener('click', () => gatToggleSentimentFilter('negative'));
+            }
+        }
+
+        function gatSyncVariantButtons() {
+            const pastBtn   = document.getElementById('gat-past-btn');
+            const pluralBtn = document.getElementById('gat-plural-btn');
+            if (pastBtn)   pastBtn.dataset.active   = String(variantMode === 'past');
+            if (pluralBtn) pluralBtn.dataset.active  = String(variantMode === 'plural');
+        }
+
+        function gatUpdateFilterButton() {
+            const filterBtn   = document.getElementById('gat-filter-btn');
+            const filterLabel = document.getElementById('gat-filter-label');
+            if (!filterBtn) return;
+            filterBtn.dataset.active = gatFilterLetter ? 'true' : 'false';
+            if (filterLabel) filterLabel.textContent = gatFilterLetter || 'Filter';
+        }
+
+        async function gatToggleSentimentFilter(sentiment) {
+            const positiveBtn = document.getElementById('gat-positive-btn');
+            const negativeBtn = document.getElementById('gat-negative-btn');
+
+            // Toggle: clicking the active sentiment turns it off
+            gatSentimentFilter = (gatSentimentFilter === sentiment) ? null : sentiment;
+
+            if (positiveBtn) positiveBtn.dataset.active = String(gatSentimentFilter === 'positive');
+            if (negativeBtn) negativeBtn.dataset.active = String(gatSentimentFilter === 'negative');
+
+            // Apply immediately (unknown-sentiment buttons stay visible during classification)
+            gatApplyDisplayTransforms();
+
+            if (gatSentimentFilter) {
+                // Classify any unclassified buttons, then re-apply to filter them properly
+                await gatClassifyAllUnclassified();
+                gatApplyDisplayTransforms();
+            }
+        }
+
+        async function gatClassifyAllUnclassified() {
+            const container = document.getElementById('freestyleOptions');
+            if (!container) return;
+            // Collect ALL buttons (static + dynamic) that have no sentiment yet
+            // Build parallel arrays to avoid index mismatch when texts are empty
+            const pairs = [];
+            Array.from(container.querySelectorAll('.option-button, .freestyle-button'))
+                .filter(btn => !btn.dataset.sentiment
+                    && !btn.dataset.specialButton
+                    && !btn.classList.contains('empty-state'))
+                .forEach(btn => {
+                    const span = btn.querySelector('div > span');
+                    const text = (span ? span.textContent : btn.textContent).trim();
+                    if (text) pairs.push({ btn, text });
+                });
+            if (!pairs.length) return;
+
+            try {
+                const res = await authenticatedFetch('/api/sentiment/classify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ texts: pairs.map(p => p.text) }),
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    (data.results || []).forEach((r, i) => {
+                        if (pairs[i] && r.sentiment) {
+                            pairs[i].btn.dataset.sentiment = r.sentiment;
+                        }
+                    });
+                }
+            } catch (e) {
+                console.warn('[GAT] Sentiment classify failed:', e);
+            }
+        }
+
+        function gatApplyDisplayTransforms() {
+            // Apply sort, letter filter, and sentiment filter to board buttons.
+            // Sort and letter filter only affect static buttons.
+            // Sentiment filter affects both static and dynamic buttons.
+            const container = document.getElementById('freestyleOptions');
+            if (!container) return;
+
+            const buttons = Array.from(container.querySelectorAll('.option-button, .freestyle-button'))
+                .filter(btn => btn.dataset.buttonType === 'static'
+                    && !btn.dataset.specialButton
+                    && !btn.classList.contains('empty-state'));
+
+            const gatButtonLabel = btn => (btn.dataset.localizedLabel || btn.dataset.label || btn.querySelector('span')?.textContent || btn.textContent || '').trim();
+
+            // Use visibility:hidden (not display:none) so hidden buttons preserve their grid space,
+            // keeping the dynamic row pinned to the bottom regardless of how many are filtered out.
+            // Sentiment: only hide buttons with a KNOWN non-matching sentiment.
+            // Buttons with empty/unknown sentiment are always shown (classification may be pending).
+            buttons.forEach(btn => {
+                const letterMatch = !gatFilterLetter || gatButtonLabel(btn).toUpperCase().startsWith(gatFilterLetter);
+                const snt = btn.dataset.sentiment;
+                const sentimentMatch = !gatSentimentFilter || !snt || snt === gatSentimentFilter;
+                const visible = letterMatch && sentimentMatch;
+                btn.style.visibility = visible ? '' : 'hidden';
+                btn.style.pointerEvents = visible ? '' : 'none';
+            });
+
+            // Sentiment filter also applies to dynamic buttons (same logic: show unknowns)
+            const dynamicBtns = Array.from(container.querySelectorAll('.option-button, .freestyle-button'))
+                .filter(btn => btn.dataset.buttonType === 'dynamic' && !btn.dataset.specialButton && !btn.classList.contains('empty-state'));
+            dynamicBtns.forEach(btn => {
+                const snt = btn.dataset.sentiment;
+                const sentimentMatch = !gatSentimentFilter || !snt || snt === gatSentimentFilter;
+                btn.style.visibility = sentimentMatch ? '' : 'hidden';
+                btn.style.pointerEvents = sentimentMatch ? '' : 'none';
+            });
+
+            // Sort or restore static buttons.
+            // Insert before the first dynamic/special button so the dynamic row stays at the bottom.
+            const anchor = Array.from(container.children).find(
+                btn => btn.dataset.buttonType === 'dynamic' || btn.dataset.specialButton
+            ) || null;
+
+            if (gatSortAZ) {
+                // Record original DOM order on first sort so we can restore it later
+                buttons.forEach((btn, i) => {
+                    if (!btn.dataset.gatOriginalOrder) btn.dataset.gatOriginalOrder = String(i);
+                });
+                const visible = buttons.filter(b => b.style.visibility !== 'hidden');
+                visible.sort((a, b) => gatButtonLabel(a).toLowerCase().localeCompare(gatButtonLabel(b).toLowerCase()));
+                visible.forEach(btn => anchor ? container.insertBefore(btn, anchor) : container.appendChild(btn));
+            } else {
+                // Restore original order (sort turned off)
+                const ordered = buttons.filter(b => b.dataset.gatOriginalOrder !== undefined);
+                if (ordered.length) {
+                    ordered.sort((a, b) => Number(a.dataset.gatOriginalOrder) - Number(b.dataset.gatOriginalOrder));
+                    ordered.forEach(btn => anchor ? container.insertBefore(btn, anchor) : container.appendChild(btn));
+                }
+            }
+        }
+
+        function gatShowLetterPicker() {
+            const existing = document.getElementById('gat-letter-picker-modal');
+            if (existing) { existing.remove(); return; }
+
+            const overlay = document.createElement('div');
+            overlay.id = 'gat-letter-picker-modal';
+            overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9000;display:flex;align-items:center;justify-content:center;';
+
+            const box = document.createElement('div');
+            box.style.cssText = 'background:white;border-radius:12px;padding:20px;max-width:340px;width:90%;';
+            box.innerHTML = '<h3 style="font-size:1.1rem;font-weight:700;margin-bottom:12px;text-align:center;">Filter by Letter</h3>';
+
+            const grid = document.createElement('div');
+            grid.style.cssText = 'display:grid;grid-template-columns:repeat(6,1fr);gap:6px;';
+
+            const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+            letters.forEach(letter => {
+                const btn = document.createElement('button');
+                btn.textContent = letter;
+                const isActive = gatFilterLetter === letter;
+                btn.style.cssText = `padding:8px 4px;border-radius:6px;border:2px solid ${isActive ? '#059669' : '#bbf7d0'};background:${isActive ? '#059669' : '#d1fae5'};color:${isActive ? 'white' : '#065f46'};font-weight:700;font-size:0.95rem;cursor:pointer;`;
+                btn.addEventListener('click', () => {
+                    gatFilterLetter = gatFilterLetter === letter ? null : letter;
+                    gatSortAZ = false;
+                    const sortBtn = document.getElementById('gat-sort-btn');
+                    if (sortBtn) sortBtn.dataset.active = 'false';
+                    gatUpdateFilterButton();
+                    gatApplyDisplayTransforms();
+                    overlay.remove();
+                });
+                grid.appendChild(btn);
+            });
+
+            // "All" button to clear filter
+            const allBtn = document.createElement('button');
+            allBtn.textContent = 'All';
+            allBtn.style.cssText = 'padding:8px 4px;border-radius:6px;border:2px solid #d1d5db;background:#f3f4f6;color:#374151;font-weight:700;font-size:0.85rem;cursor:pointer;';
+            allBtn.addEventListener('click', () => {
+                gatFilterLetter = null;
+                gatSortAZ = false;
+                const sortBtn = document.getElementById('gat-sort-btn');
+                if (sortBtn) sortBtn.dataset.active = 'false';
+                gatUpdateFilterButton();
+                gatApplyDisplayTransforms();
+                overlay.remove();
+            });
+            grid.appendChild(allBtn);
+
+            box.appendChild(grid);
+            overlay.appendChild(box);
+            overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+            document.body.appendChild(overlay);
+        }
+
+        function gatShowFindDialog() {
+            const existing = document.getElementById('gat-find-dialog');
+            if (existing) { existing.remove(); return; }
+
+            const overlay = document.createElement('div');
+            overlay.id = 'gat-find-dialog';
+            overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9000;display:flex;align-items:center;justify-content:center;';
+
+            const box = document.createElement('div');
+            box.style.cssText = 'background:white;border-radius:12px;padding:20px;max-width:380px;width:92%;max-height:80vh;display:flex;flex-direction:column;';
+            box.innerHTML = '<h3 style="font-size:1.1rem;font-weight:700;margin-bottom:12px;text-align:center;">Find Word</h3>';
+
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.placeholder = 'Type to search…';
+            input.style.cssText = 'width:100%;padding:10px 12px;border:2px solid #cbd5e1;border-radius:8px;font-size:1rem;margin-bottom:10px;outline:none;';
+            input.addEventListener('focus', () => input.style.borderColor = '#3b82f6');
+            input.addEventListener('blur', () => input.style.borderColor = '#cbd5e1');
+
+            const resultList = document.createElement('div');
+            resultList.style.cssText = 'flex:1;overflow-y:auto;';
+
+            function gatBuildFindResults(query) {
+                resultList.innerHTML = '';
+                if (!query || query.length < 2) return;
+                const q = query.toLowerCase();
+                const matches = [];
+
+                function searchCategory(cat) {
+                    if (matches.length >= 20) return;
+                    const options = Array.isArray(cat.board_word_options) ? cat.board_word_options : [];
+                    options.forEach(opt => {
+                        if (matches.length >= 20) return;
+                        const text = (opt.text || opt.label || '').trim();
+                        if (text.toLowerCase().startsWith(q)) {
+                            matches.push({ text, cat });
+                        }
+                    });
+                    if (cat.children) cat.children.forEach(child => searchCategory(child));
+                }
+
+                // tapConfig buttons are the top-level categories
+                const topCats = (window._tapConfigButtons) || [];
+                topCats.forEach(cat => searchCategory(cat));
+
+                if (!matches.length) {
+                    resultList.innerHTML = '<p style="color:#9ca3af;text-align:center;padding:16px;">No results</p>';
+                    return;
+                }
+
+                matches.forEach(({ text, cat }) => {
+                    const item = document.createElement('div');
+                    item.style.cssText = 'padding:10px 12px;border-bottom:1px solid #e5e7eb;cursor:pointer;border-radius:6px;';
+                    item.innerHTML = `<div style="font-weight:600;font-size:0.95rem;">${text}</div><div style="font-size:0.8rem;color:#6b7280;">${cat.label || ''}</div>`;
+                    item.addEventListener('mouseenter', () => item.style.background = '#f0f9ff');
+                    item.addEventListener('mouseleave', () => item.style.background = '');
+                    item.addEventListener('click', () => {
+                        overlay.remove();
+                        gatNavigateToFindResult(cat, text);
+                    });
+                    resultList.appendChild(item);
+                });
+            }
+
+            input.addEventListener('input', () => gatBuildFindResults(input.value));
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.textContent = 'Cancel';
+            cancelBtn.style.cssText = 'margin-top:10px;padding:8px;width:100%;border-radius:8px;border:1px solid #d1d5db;background:white;cursor:pointer;font-size:0.9rem;color:#374151;';
+            cancelBtn.addEventListener('click', () => overlay.remove());
+
+            box.appendChild(input);
+            box.appendChild(resultList);
+            box.appendChild(cancelBtn);
+            overlay.appendChild(box);
+            overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+            document.body.appendChild(overlay);
+            setTimeout(() => input.focus(), 50);
+        }
+
+        function gatNavigateToFindResult(cat, buttonText) {
+            // Navigate to the board that contains this button.
+            const findAndNavigate = async () => {
+                if (typeof selectCategory === 'function') {
+                    await selectCategory(cat, null, false);
+                }
+                // Highlight the matching button for 3 seconds
+                setTimeout(() => {
+                    const all = document.querySelectorAll('.option-button, .freestyle-button');
+                    all.forEach(btn => {
+                        const lbl = (btn.dataset.localizedLabel || btn.dataset.label || btn.querySelector('span')?.textContent || btn.textContent || '').trim();
+                        if (lbl === buttonText) {
+                            btn.style.outline = '3px solid #3b82f6';
+                            btn.style.outlineOffset = '2px';
+                            setTimeout(() => { btn.style.outline = ''; btn.style.outlineOffset = ''; }, 3000);
+                        }
+                    });
+                }, 400);
+            };
+            findAndNavigate();
+        }
+
+        // -------------------------------------------------------------------------
         // Apply dynamic grid layout based on gridColumns setting (like gridpage)
         function applyGridLayout() {
             const llmStaticOptions = document.getElementById('llmStaticOptions');
@@ -7278,9 +7747,14 @@
                         const fitzData = await fitzResp.json();
                         (fitzData.results || []).forEach(r => {
                             const dynBtn = dynamicButtons.find(b => b.id === r.id);
-                            if (dynBtn && r.fitzgeraldColor && r.fitzgeraldColor !== 'none') {
-                                dynBtn.background_color = FITZ_HEX[r.fitzgeraldColor] || null;
-                                dynBtn.fitzgeraldColor = r.fitzgeraldColor;
+                            if (dynBtn) {
+                                if (r.fitzgeraldColor && r.fitzgeraldColor !== 'none') {
+                                    dynBtn.background_color = FITZ_HEX[r.fitzgeraldColor] || null;
+                                    dynBtn.fitzgeraldColor = r.fitzgeraldColor;
+                                }
+                                if (r.sentiment) {
+                                    dynBtn.sentiment = r.sentiment;
+                                }
                             }
                         });
                     }
@@ -13943,6 +14417,8 @@ VARIETY RULES:
                 if (response.ok) {
                     tapConfig = await response.json();
                     await localizeTapConfigLabels(tapConfig);
+                    // Expose buttons for Find search
+                    window._tapConfigButtons = tapConfig.buttons || [];
                     // Override bravoAssistEnabled from config response (authoritative, cache-busted)
                     if (tapConfig.bravoAssistEnabled === true) {
                         bravoAssistEnabled = true;
@@ -14517,7 +14993,7 @@ VARIETY RULES:
             // Use a span (consistent with configureFreestyleButton) so variant code can find it
             const labelSpan = document.createElement('span');
             const variantOrig = btn.dataset.variantOriginal || text;
-            const activeVariant = variantMode ? variantCache.get(variantOrig) : null;
+            const activeVariant = variantMode ? variantCache.get(`${variantMode}:${variantOrig}`) : null;
             labelSpan.textContent = (activeVariant && activeVariant !== text) ? activeVariant : text;
             textFooter.appendChild(labelSpan);
             // Restore variant highlight if a variant was active
@@ -15211,6 +15687,17 @@ VARIETY RULES:
                 variantMode = null;
                 syncVariantToggleVisualState();
             }
+            // Reset Grid Action Toolbar state on board change
+            gatSortAZ = false;
+            gatFilterLetter = null;
+            gatSentimentFilter = null;
+            gatUpdateFilterButton();
+            const positiveEl = document.getElementById('gat-positive-btn');
+            const negativeEl = document.getElementById('gat-negative-btn');
+            if (positiveEl) positiveEl.dataset.active = 'false';
+            if (negativeEl) negativeEl.dataset.active = 'false';
+            const sortBtnEl = document.getElementById('gat-sort-btn');
+            if (sortBtnEl) sortBtnEl.dataset.active = 'false';
             if (event && event.target && !temporaryNavigationPending) {
                 clearTemporaryNavigationState('manual category selection');
             }
@@ -17422,9 +17909,10 @@ ${getTapLanguageDirective()}
             }
             btn.dataset.buttonType = isDynamic ? 'dynamic' : 'static';
 
-            // Store variant data from button object for use by variant toggle
+            // Store variant and sentiment data for GAT use
             btn.dataset.pastTense = (option && option.past_tense) ? String(option.past_tense) : '';
             btn.dataset.plural = (option && option.plural) ? String(option.plural) : '';
+            btn.dataset.sentiment = (option && option.sentiment) ? String(option.sentiment) : '';
 
             if (!option) {
                 btn.classList.add('empty-state');
@@ -17501,8 +17989,8 @@ ${getTapLanguageDirective()}
 
                         const textSpan = document.createElement('span');
                         // If a variant mode is active for this button, use the variant text
-                        const pendingVariant = btn.dataset.variantOriginal
-                            ? variantCache.get(btn.dataset.variantOriginal)
+                        const pendingVariant = (btn.dataset.variantOriginal && variantMode)
+                            ? variantCache.get(`${variantMode}:${btn.dataset.variantOriginal}`)
                             : null;
                         textSpan.textContent = (pendingVariant && pendingVariant !== displayText)
                             ? pendingVariant
@@ -17556,7 +18044,7 @@ ${getTapLanguageDirective()}
 
                     // If a variant mode is active, use the variant word for both speech and announcement
                     const activeVariantText = variantMode
-                        ? (variantCache.get(text) || variantCache.get(announcementText) || null)
+                        ? (variantCache.get(`${variantMode}:${text}`) || variantCache.get(`${variantMode}:${announcementText}`) || null)
                         : null;
                     const effectiveText = (activeVariantText && activeVariantText !== text) ? activeVariantText : text;
                     const effectiveAnnouncement = (activeVariantText && activeVariantText !== announcementText) ? activeVariantText : announcementText;
@@ -18150,6 +18638,10 @@ ${getTapLanguageDirective()}
             if (variantMode) {
                 variantMode = null;
                 syncVariantToggleVisualState();
+            }
+            // Re-apply any active Grid Action Toolbar sort/filter after buttons render
+            if (gatSortAZ || gatFilterLetter) {
+                requestAnimationFrame(gatApplyDisplayTransforms);
             }
         }
 
