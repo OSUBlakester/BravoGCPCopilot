@@ -37259,6 +37259,196 @@ async def fitzgerald_apply_all_status(job_id: str):
     return job
 
 
+@app.get("/api/tap-interface/check-new-defaults")
+async def check_new_defaults(
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """
+    Compare the user's current tap config against system defaults and return
+    any menu items / boards that exist in the defaults but not in the user's config.
+    """
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    user_config = await load_tap_nav_config(account_id, aac_user_id)
+    if not user_config:
+        return {"missing": []}
+
+    settings = await load_settings_from_file(account_id, aac_user_id)
+    use_hybrid = settings.get("useHybridPages", False)
+    default_config = create_default_tap_config(account_id, aac_user_id, use_hybrid_pages=use_hybrid)
+
+    def _norm_label(s: str) -> str:
+        return str(s or '').strip().lower()
+
+    # Collect labels already present in user's boards_menu tree (top-level and children)
+    existing_labels: set = set()
+    def _collect_labels(items):
+        for item in (items or []):
+            if isinstance(item, dict):
+                lbl = _norm_label(item.get('label') or '')
+                if lbl:
+                    existing_labels.add(lbl)
+                _collect_labels(item.get('children') or [])
+
+    _collect_labels(user_config.get('boards_menu') or [])
+    # Also check legacy buttons array
+    for btn in (user_config.get('buttons') or []):
+        if isinstance(btn, dict):
+            lbl = _norm_label(btn.get('label') or '')
+            if lbl:
+                existing_labels.add(lbl)
+
+    # Collect top-level defaults that are missing
+    missing = []
+    for btn in (default_config.get('buttons') or []):
+        if not isinstance(btn, dict):
+            continue
+        lbl = _norm_label(btn.get('label') or '')
+        if not lbl or btn.get('hidden'):
+            continue
+        if lbl not in existing_labels:
+            missing.append({
+                "id": btn.get('id'),
+                "label": btn.get('label'),
+                "prompt_category": btn.get('prompt_category'),
+                "description": f"New system page: {btn.get('label')}",
+            })
+
+    return {"missing": missing}
+
+
+class AddMissingDefaultsRequest(BaseModel):
+    item_ids: List[str]
+
+
+@app.post("/api/tap-interface/add-missing-defaults")
+async def add_missing_defaults(
+    request_data: AddMissingDefaultsRequest,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """
+    Add selected default menu items / pages to the user's existing tap config,
+    then kick off enrichment (Fitzgerald + images) in the background.
+    """
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    if not request_data.item_ids:
+        return {"added": 0}
+
+    settings = await load_settings_from_file(account_id, aac_user_id)
+    use_hybrid = settings.get("useHybridPages", False)
+    default_config = create_default_tap_config(account_id, aac_user_id, use_hybrid_pages=use_hybrid)
+
+    # Build lookup of default buttons by id
+    default_by_id = {str(b.get('id') or ''): b for b in (default_config.get('buttons') or []) if isinstance(b, dict)}
+
+    user_config = await load_tap_nav_config(account_id, aac_user_id)
+    if not user_config:
+        return {"added": 0}
+
+    user_config, _ = normalize_compose_tap_config(user_config)
+    user_config, _ = ensure_tap_boards_structure(user_config, use_hybrid_pages=use_hybrid)
+
+    added = 0
+    new_button_ids = []
+    for item_id in request_data.item_ids:
+        default_btn = default_by_id.get(str(item_id))
+        if not default_btn:
+            continue
+
+        # Append to legacy buttons list
+        buttons = user_config.setdefault('buttons', [])
+        buttons.append(dict(default_btn))
+
+        # Rebuild boards/menu from updated buttons
+        user_config, _ = normalize_compose_tap_config(user_config)
+        user_config, _ = ensure_tap_boards_structure(user_config, use_hybrid_pages=use_hybrid)
+        new_button_ids.append(item_id)
+        added += 1
+
+    if added == 0:
+        return {"added": 0}
+
+    # Populate new boards from scratch pools / Firestore jokes
+    grid_cols = int(settings.get('gridColumns', 6) or 6)
+    tap_words_rows = int(settings.get('tapWordsRows', 4) or 4)
+    tap_dynamic_rows = int(settings.get('tapDynamicRows', 0) or 0)
+    static_rows = max(0, tap_words_rows - tap_dynamic_rows)
+    max_buttons = static_rows * grid_cols
+
+    # Populate jokes board from Firestore if newly added
+    for board in (user_config.get('boards') or []):
+        if not isinstance(board, dict):
+            continue
+        if _pool_key(str(board.get('prompt_category') or '')) != 'jokes':
+            continue
+        if board.get('buttons'):
+            continue
+        try:
+            jokes_list = await jokes_db.get_all_jokes(include_disabled=False)
+            joke_buttons = []
+            for idx, joke in enumerate(jokes_list):
+                summary = (joke.get('summary') or '').strip()
+                text = (joke.get('text') or '').strip()
+                if not summary or not text:
+                    continue
+                joke_buttons.append({
+                    'id': f"joke_{idx}_{board['id']}",
+                    'label': summary,
+                    'speech_text': text,
+                    'button_type': 'static',
+                    'board_id': board['id'],
+                    'pool_index': idx,
+                    'row': (idx // grid_cols) if idx < max_buttons else None,
+                    'col': (idx % grid_cols) if idx < max_buttons else None,
+                    'hidden': False,
+                    'action_type': 'do_nothing',
+                    'after_selection': 'do_nothing',
+                    'background_color': '#FFFFFF',
+                    'text_color': '#000000',
+                    'image_url': None,
+                    'sentiment': 'positive',
+                })
+            if joke_buttons:
+                board['buttons'] = joke_buttons
+        except Exception as _je:
+            logging.warning(f"Could not populate jokes board in add_missing_defaults: {_je}")
+
+    # Populate other new boards from scratch pools
+    for board in (user_config.get('boards') or []):
+        if not isinstance(board, dict) or board.get('board_type') != 'static':
+            continue
+        if board.get('buttons'):
+            continue
+        bpk = _pool_key(str(board.get('prompt_category') or ''))
+        if bpk == 'jokes':
+            continue
+        pool = CATEGORY_STATIC_POOLS.get(bpk) or CATEGORY_STATIC_POOLS.get(_pool_key(str(board.get('label') or '')), [])
+        if not pool:
+            continue
+        buttons = []
+        for idx, word in enumerate(pool):
+            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'do_nothing', pool_key=bpk)
+            buttons.append(btn)
+        if buttons:
+            board['buttons'] = buttons
+
+    await save_tap_nav_config(account_id, aac_user_id, user_config)
+
+    # Background enrichment: images + Fitzgerald + sentiment
+    async def _enrich():
+        try:
+            await _assign_images_to_tap_config(account_id, aac_user_id)
+        except Exception as _ee:
+            logging.warning(f"add_missing_defaults background enrichment error: {_ee}")
+
+    asyncio.create_task(_enrich())
+
+    return {"added": added, "item_ids": new_button_ids}
+
+
 class SentimentClassifyRequest(BaseModel):
     texts: List[str]
 

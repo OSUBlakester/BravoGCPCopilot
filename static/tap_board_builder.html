@@ -282,6 +282,27 @@
                     </div>
                 </div>
 
+                <div class="sgroup">
+                    <div class="sgroup-header"><i class="fas fa-cloud-download-alt"></i> System Updates</div>
+                    <div class="srow">
+                        <div class="srow-meta">
+                            <span class="srow-label">Check for New Pages &amp; Menus</span>
+                            <span class="srow-desc">Compare this profile's pages and menus against the latest system defaults and add any that are missing</span>
+                        </div>
+                        <div class="srow-ctrl">
+                            <button id="ts-checkNewDefaultsBtn" type="button" class="px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 text-sm font-medium">Check for Updates</button>
+                        </div>
+                    </div>
+                    <!-- Results panel (hidden until check runs) -->
+                    <div id="ts-newDefaultsPanel" class="hidden" style="margin-top:0.75rem; padding:0.75rem 1rem; border:1px solid #e5e7eb; border-radius:6px; background:#fafafa;">
+                        <div id="ts-newDefaultsList"></div>
+                        <div id="ts-newDefaultsActions" class="hidden" style="margin-top:0.75rem; display:flex; gap:0.5rem; align-items:center;">
+                            <button id="ts-addSelectedDefaultsBtn" type="button" class="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 text-sm font-medium">Add Selected</button>
+                            <span id="ts-addDefaultsStatus" style="font-size:0.8rem;color:#6b7280;"></span>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="ts-save-bar">
                     <button id="ts-save-btn" class="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 font-semibold">
                         <i class="fas fa-save mr-2"></i>Save Settings
@@ -5291,6 +5312,93 @@
                 _startApplyAllJob('sentiment', sentimentApplyBtn, sentimentApplyStatus, 'Update Sentiment');
             });
         }
+
+        // ── Check for New Pages & Menus ──────────────────────────────────────────
+        (function wireCheckNewDefaults() {
+            const checkBtn = document.getElementById('ts-checkNewDefaultsBtn');
+            const panel    = document.getElementById('ts-newDefaultsPanel');
+            const listEl   = document.getElementById('ts-newDefaultsList');
+            const actionsEl = document.getElementById('ts-newDefaultsActions');
+            const addBtn   = document.getElementById('ts-addSelectedDefaultsBtn');
+            const addStatus = document.getElementById('ts-addDefaultsStatus');
+
+            if (!checkBtn) return;
+
+            checkBtn.addEventListener('click', async () => {
+                checkBtn.disabled = true;
+                checkBtn.textContent = 'Checking…';
+                panel.classList.add('hidden');
+                listEl.innerHTML = '';
+                actionsEl.classList.add('hidden');
+
+                try {
+                    const resp = await fetch('/api/tap-interface/check-new-defaults', { headers: getAuthHeaders() });
+                    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                    const data = await resp.json();
+                    const missing = data.missing || [];
+                    panel.classList.remove('hidden');
+
+                    if (missing.length === 0) {
+                        listEl.innerHTML = '<p style="color:#374151;font-size:0.9rem;">✅ This profile is up to date — no new system pages or menus found.</p>';
+                    } else {
+                        listEl.innerHTML = `<p style="font-size:0.85rem;color:#374151;margin-bottom:0.5rem;font-weight:600;">${missing.length} new item${missing.length === 1 ? '' : 's'} available:</p>`;
+                        missing.forEach(item => {
+                            const row = document.createElement('label');
+                            row.style.cssText = 'display:flex;align-items:center;gap:0.5rem;padding:0.35rem 0;font-size:0.875rem;color:#111827;cursor:pointer;';
+                            const cb = document.createElement('input');
+                            cb.type = 'checkbox';
+                            cb.value = item.id;
+                            cb.checked = true;
+                            cb.style.width = '16px';
+                            cb.style.height = '16px';
+                            row.appendChild(cb);
+                            row.appendChild(document.createTextNode(item.label));
+                            listEl.appendChild(row);
+                        });
+                        actionsEl.style.display = 'flex';
+                        actionsEl.classList.remove('hidden');
+                        addStatus.textContent = '';
+                    }
+                } catch (err) {
+                    panel.classList.remove('hidden');
+                    listEl.innerHTML = `<p style="color:#dc2626;font-size:0.875rem;">Error checking for updates: ${err.message}</p>`;
+                } finally {
+                    checkBtn.disabled = false;
+                    checkBtn.textContent = 'Check for Updates';
+                }
+            });
+
+            addBtn && addBtn.addEventListener('click', async () => {
+                const checked = [...listEl.querySelectorAll('input[type=checkbox]:checked')].map(cb => cb.value);
+                if (!checked.length) {
+                    addStatus.textContent = 'Select at least one item.';
+                    return;
+                }
+                addBtn.disabled = true;
+                addStatus.textContent = 'Adding…';
+                try {
+                    const addResp = await fetch('/api/tap-interface/add-missing-defaults', {
+                        method: 'POST',
+                        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ item_ids: checked }),
+                    });
+                    if (!addResp.ok) throw new Error(`HTTP ${addResp.status}`);
+                    const result = await addResp.json();
+                    addStatus.textContent = `✅ Added ${result.added} item${result.added === 1 ? '' : 's'}. Colors & images are being assigned in the background.`;
+                    // Hide the check boxes for items that were just added
+                    listEl.querySelectorAll('input[type=checkbox]:checked').forEach(cb => {
+                        cb.closest('label').remove();
+                    });
+                    if (!listEl.querySelector('input[type=checkbox]')) {
+                        actionsEl.classList.add('hidden');
+                    }
+                } catch (err) {
+                    addStatus.textContent = `Error: ${err.message}`;
+                } finally {
+                    addBtn.disabled = false;
+                }
+            });
+        })();
 
         function showTsSaveStatus(msg, color) {
             if (!saveStatus) return;
