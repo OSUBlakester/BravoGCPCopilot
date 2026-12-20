@@ -6616,10 +6616,14 @@
 
                 function searchCategory(cat) {
                     if (matches.length >= 20) return;
-                    const options = Array.isArray(cat.board_word_options) ? cat.board_word_options : [];
+                    // board_word_options is a client-processed field; fall back to raw buttons array
+                    const options = Array.isArray(cat.board_word_options)
+                        ? cat.board_word_options
+                        : Array.isArray(cat.buttons) ? cat.buttons : [];
                     options.forEach(opt => {
                         if (matches.length >= 20) return;
                         const text = (opt.text || opt.label || '').trim();
+                        if (!text || opt.button_type === 'dynamic' || opt.special_function) return;
                         if (text.toLowerCase().startsWith(q)) {
                             matches.push({ text, cat });
                         }

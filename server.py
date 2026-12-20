@@ -15074,10 +15074,10 @@ async def get_audit_ai_analysis(
         date_label = f"{start_dt.strftime('%b %-d, %Y')} – {end_dt.strftime('%b %-d, %Y')}"
         interface_label = ", ".join(f"{src}: {cnt}" for src, cnt in interface_counts.most_common())
 
-        prompt = f"""You are analyzing AAC (Augmentative and Alternative Communication) usage data to help a care team understand how well the application is working for a user and identify opportunities for improvement.
+        prompt = f"""You are analyzing AAC (Augmentative and Alternative Communication) usage data to help a Speech-Language Pathologist (SLP) and care team understand how well the application is working for a user and identify opportunities for improvement.
 
 ## Important: How This Application Works
-Every page/board in this application has BOTH static buttons (pre-defined vocabulary) AND a dynamic row of AI-generated buttons at the bottom. Dynamic button usage on a page does NOT mean that page lacks static vocabulary — it means the user is engaging with AI-generated options in addition to their static ones. Dynamic usage is a sign of active, flexible communication.
+Every page in this application has BOTH static buttons (pre-defined vocabulary) AND a dynamic row of AI-generated buttons at the bottom. Dynamic button usage on a page does NOT mean that page lacks static vocabulary — it means the user is engaging with AI-generated options in addition to their static ones. Dynamic usage is a sign of active, flexible communication.
 
 "Partner Question" is NOT a real page — it is a virtual board generated automatically whenever the Wake Word feature is used. Any clicks logged under "Partner Question" are wake word responses and should be interpreted in that context only.
 
@@ -15092,7 +15092,7 @@ The data covers {date_label}.
 - "More Options" / Something Else requests: {len(something_else_entries)}
 - Wake word partner interactions: {len(wake_word_entries)}
 
-## Page / Board Activity (most to least active)
+## Page Activity (most to least active)
 {page_lines}
 
 ## Most-Used Buttons by Page
@@ -15111,34 +15111,36 @@ The data covers {date_label}.
 
 ---
 
-Please provide your analysis in the following sections:
+Return your analysis as a JSON object with this exact structure:
+{{
+  "summary": "2–3 sentence overview of the user's communication profile and overall app effectiveness for this period",
+  "findings": [
+    {{
+      "activity": "Brief, specific description of an observed activity or pattern from the data (e.g., 'Used the Greetings page 10 times in one session')",
+      "observation": "What this activity reveals about the user's communication — positive or concerning (e.g., 'Repetitive use of a single greeting page may indicate limited vocabulary variety or habitual navigation')",
+      "recommendation": "A concrete, actionable step an SLP or admin could take (e.g., 'Expand the Greetings page with varied social openers, or reorder the navigation so other pages are equally accessible')"
+    }}
+  ]
+}}
 
-### 1. Communication Profile
-Describe the user's apparent communication patterns, primary topics, and interaction style based on the data.
-
-### 2. Application Effectiveness
-What is working well for this user? Where does the current vocabulary and board layout appear to be supporting their communication effectively?
-
-### 3. Vocabulary & Coverage Gaps
-Where does the data suggest unmet vocabulary needs? Base this on "More Options" requests and the topics/themes of dynamic buttons selected — not on the presence of dynamic usage itself (since all pages have dynamic rows by design).
-
-### 4. Top Priorities for Improvement
-List 3–5 specific, actionable improvements to implement, ranked by impact. Be concrete (e.g. "Add static buttons for X on the Y board").
-
-### 5. User Profile Update Recommendations
-Based on usage patterns, what information should be added or updated in the user profile to improve AI-generated vocabulary suggestions? (e.g., topics, interests, communication contexts, people they interact with regularly)
-
-### 6. Partner Interaction Insights
-What do the wake word question patterns reveal about the user's social communication contexts and partner interaction needs?
-
-Keep the analysis practical and grounded in the data. Use plain language and specific examples from the data where possible."""
+Generate 6–10 findings that cover: communication patterns, vocabulary gaps (from More Options usage and dynamic button themes), pages or buttons used heavily vs. rarely, wake word interactions, and profile update suggestions. Each finding must be directly grounded in the data provided. Keep language plain and practical."""
 
         analysis_text = await _generate_gemini_content_with_fallback(
             prompt_text=prompt,
-            generation_config={"temperature": 0.4, "max_output_tokens": 2048, "thinking_config": {"thinking_budget": 0}},
+            generation_config={"temperature": 0.4, "max_output_tokens": 3000, "thinking_config": {"thinking_budget": 0}},
             account_id=account_id,
             aac_user_id=aac_user_id,
         )
+        # Try to parse structured JSON from the LLM response
+        import re as _re
+        json_match = _re.search(r'\{[\s\S]*\}', analysis_text)
+        if json_match:
+            try:
+                structured = json.loads(json_match.group(0))
+                if "findings" in structured:
+                    return JSONResponse(content={"structured": structured, "analysis": analysis_text})
+            except (json.JSONDecodeError, ValueError):
+                pass
         return JSONResponse(content={"analysis": analysis_text})
 
     except HTTPException:
