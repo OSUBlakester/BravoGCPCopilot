@@ -1532,7 +1532,49 @@ async function fetchAndRenderAiAnalysis() {
         const data = await r.json();
         currentAiAnalysisText = data.analysis || '';
         if (outputEl) {
-            outputEl.textContent = currentAiAnalysisText;
+            outputEl.innerHTML = '';
+            if (data.structured && Array.isArray(data.structured.findings)) {
+                const s = data.structured;
+                // Summary banner
+                if (s.summary) {
+                    const summaryDiv = document.createElement('div');
+                    summaryDiv.style.cssText = 'background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:12px 16px;margin-bottom:16px;font-size:0.9rem;color:#0369a1;line-height:1.5;';
+                    summaryDiv.textContent = s.summary;
+                    outputEl.appendChild(summaryDiv);
+                }
+                // Table
+                const table = document.createElement('table');
+                table.style.cssText = 'width:100%;border-collapse:collapse;font-size:0.85rem;';
+                const thead = document.createElement('thead');
+                thead.innerHTML = `<tr style="background:#7c3aed;color:white;">
+                    <th style="padding:10px 12px;text-align:left;width:28%;border-radius:6px 0 0 0;">Activity</th>
+                    <th style="padding:10px 12px;text-align:left;width:36%;">Observation</th>
+                    <th style="padding:10px 12px;text-align:left;width:36%;border-radius:0 6px 0 0;">Recommendation</th>
+                </tr>`;
+                table.appendChild(thead);
+                const tbody = document.createElement('tbody');
+                s.findings.forEach((f, i) => {
+                    const tr = document.createElement('tr');
+                    tr.style.cssText = `background:${i % 2 === 0 ? '#ffffff' : '#f9fafb'};border-bottom:1px solid #e5e7eb;`;
+                    const esc = t => (t || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+                    tr.innerHTML = `
+                        <td style="padding:10px 12px;vertical-align:top;color:#374151;">${esc(f.activity)}</td>
+                        <td style="padding:10px 12px;vertical-align:top;color:#374151;">${esc(f.observation)}</td>
+                        <td style="padding:10px 12px;vertical-align:top;color:#374151;font-weight:500;">${esc(f.recommendation)}</td>`;
+                    tbody.appendChild(tr);
+                });
+                table.appendChild(tbody);
+                const wrapper = document.createElement('div');
+                wrapper.style.cssText = 'border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;';
+                wrapper.appendChild(table);
+                outputEl.appendChild(wrapper);
+            } else {
+                // Fallback: plain text
+                const pre = document.createElement('pre');
+                pre.style.cssText = 'white-space:pre-wrap;font-size:0.85rem;color:#374151;line-height:1.6;';
+                pre.textContent = currentAiAnalysisText;
+                outputEl.appendChild(pre);
+            }
             outputEl.classList.remove('hidden');
         }
         if (exportBtn) exportBtn.classList.remove('hidden');
@@ -1549,12 +1591,30 @@ document.addEventListener('DOMContentLoaded', () => {
     if (exportBtn) {
         exportBtn.addEventListener('click', () => {
             if (!currentAiAnalysisText) return;
-            const blob = new Blob([currentAiAnalysisText], { type: 'text/plain' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = 'ai_clinical_analysis.txt';
-            a.click();
-            URL.revokeObjectURL(a.href);
+            // Try to export as CSV if structured data is available
+            const outputEl = document.getElementById('aiAnalysisOutput');
+            const table = outputEl ? outputEl.querySelector('table') : null;
+            if (table) {
+                const rows = [['Activity', 'Observation', 'Recommendation']];
+                table.querySelectorAll('tbody tr').forEach(tr => {
+                    const cells = tr.querySelectorAll('td');
+                    rows.push([cells[0]?.textContent || '', cells[1]?.textContent || '', cells[2]?.textContent || '']);
+                });
+                const csv = rows.map(r => r.map(c => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
+                const blob = new Blob([csv], { type: 'text/csv' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = 'ai_clinical_analysis.csv';
+                a.click();
+                URL.revokeObjectURL(a.href);
+            } else {
+                const blob = new Blob([currentAiAnalysisText], { type: 'text/plain' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = 'ai_clinical_analysis.txt';
+                a.click();
+                URL.revokeObjectURL(a.href);
+            }
         });
     }
 });

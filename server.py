@@ -158,11 +158,13 @@ from google.cloud.firestore_v1 import Client as FirestoreClient # Alias to avoid
 from routes import router as static_router # Import static pages router
 from jokes_system import jokes_db, JokesDatabase, bulk_import_icanhazdadjoke, cleanup_joke_quotes
 try:
-    from scratch_pools import CATEGORY_STATIC_POOLS, WORD_VARIANTS, POOL_FITZGERALD_COLORS, POOL_CATEGORY_DEFAULT_FITZ
+    from scratch_pools import CATEGORY_STATIC_POOLS, WORD_VARIANTS, POOL_FITZGERALD_COLORS, POOL_CATEGORY_DEFAULT_FITZ, POOL_CATEGORY_DEFAULT_SENTIMENT, POOL_WORD_SENTIMENT
 except ImportError:
     CATEGORY_STATIC_POOLS = {}
     POOL_FITZGERALD_COLORS = {}
     POOL_CATEGORY_DEFAULT_FITZ = {}
+    POOL_CATEGORY_DEFAULT_SENTIMENT = {}
+    POOL_WORD_SENTIMENT = {}
 
 try:
     from static_image_assignments import STATIC_IMAGE_ASSIGNMENTS
@@ -336,6 +338,7 @@ template_user_data_paths = {
         "enablePictograms": False,  # Default AAC pictograms disabled
         "sightWordGradeLevel": "pre_k",  # Default sight word grade level
         "tapWordsRows": 3,
+        "showGridActionToolbar": True,  # Enabled by default for new profiles
         "hasLoggedIn": False  # Explicitly False so new profiles are distinguishable from legacy profiles
     }, indent=4),
     "birthdays.json": json.dumps({"userBirthdate": None, "friendsFamily": []}, indent=4),
@@ -1890,6 +1893,7 @@ DEFAULT_SETTINGS = {
     "actionButtonConfig": None,
     "bravoAssistEnabled": False,  # Bravo Assist admin voice command feature
     "fitzgeraldColorCodingEnabled": False,  # Modified Fitzgerald Key color coding for buttons and menus
+    "showGridActionToolbar": False,  # Grid Action Toolbar (sort, filter, find) on the right of the grid
 }
 
 
@@ -9086,6 +9090,7 @@ class SettingsModel(BaseModel):
     actionButtonConfig: Optional[List[Dict[str, Any]]] = Field(None, description="Ordered list of action toolbar buttons with id and enabled flag.")
     bravoAssistEnabled: Optional[bool] = Field(None, description="Enable Bravo Assist admin voice command feature.")
     fitzgeraldColorCodingEnabled: Optional[bool] = Field(None, description="Enable Modified Fitzgerald Key color coding for all buttons and menus.")
+    showGridActionToolbar: Optional[bool] = Field(None, description="Show the Grid Action Toolbar (sort, filter, find) on the right side of the grid.")
 
 
     @field_validator('wakeWordInterjection', 'wakeWordName', 'CountryCode', mode='before')
@@ -9527,10 +9532,10 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
                         word_key = _pool_key(str(word))
                         target_id = all_board_by_pool_key.get(word_key)
                         if target_id:
-                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'navigate')
+                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'navigate', pool_key=bpk)
                             btn['target_board_id'] = target_id
                         else:
-                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'do_nothing')
+                            btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'do_nothing', pool_key=bpk)
                         buttons.append(btn)
                     board['buttons'] = buttons
 
@@ -15069,10 +15074,10 @@ async def get_audit_ai_analysis(
         date_label = f"{start_dt.strftime('%b %-d, %Y')} – {end_dt.strftime('%b %-d, %Y')}"
         interface_label = ", ".join(f"{src}: {cnt}" for src, cnt in interface_counts.most_common())
 
-        prompt = f"""You are analyzing AAC (Augmentative and Alternative Communication) usage data to help a care team understand how well the application is working for a user and identify opportunities for improvement.
+        prompt = f"""You are analyzing AAC (Augmentative and Alternative Communication) usage data to help a Speech-Language Pathologist (SLP) and care team understand how well the application is working for a user and identify opportunities for improvement.
 
 ## Important: How This Application Works
-Every page/board in this application has BOTH static buttons (pre-defined vocabulary) AND a dynamic row of AI-generated buttons at the bottom. Dynamic button usage on a page does NOT mean that page lacks static vocabulary — it means the user is engaging with AI-generated options in addition to their static ones. Dynamic usage is a sign of active, flexible communication.
+Every page in this application has BOTH static buttons (pre-defined vocabulary) AND a dynamic row of AI-generated buttons at the bottom. Dynamic button usage on a page does NOT mean that page lacks static vocabulary — it means the user is engaging with AI-generated options in addition to their static ones. Dynamic usage is a sign of active, flexible communication.
 
 "Partner Question" is NOT a real page — it is a virtual board generated automatically whenever the Wake Word feature is used. Any clicks logged under "Partner Question" are wake word responses and should be interpreted in that context only.
 
@@ -15087,7 +15092,7 @@ The data covers {date_label}.
 - "More Options" / Something Else requests: {len(something_else_entries)}
 - Wake word partner interactions: {len(wake_word_entries)}
 
-## Page / Board Activity (most to least active)
+## Page Activity (most to least active)
 {page_lines}
 
 ## Most-Used Buttons by Page
@@ -15106,34 +15111,36 @@ The data covers {date_label}.
 
 ---
 
-Please provide your analysis in the following sections:
+Return your analysis as a JSON object with this exact structure:
+{{
+  "summary": "2–3 sentence overview of the user's communication profile and overall app effectiveness for this period",
+  "findings": [
+    {{
+      "activity": "Brief, specific description of an observed activity or pattern from the data (e.g., 'Used the Greetings page 10 times in one session')",
+      "observation": "What this activity reveals about the user's communication — positive or concerning (e.g., 'Repetitive use of a single greeting page may indicate limited vocabulary variety or habitual navigation')",
+      "recommendation": "A concrete, actionable step an SLP or admin could take (e.g., 'Expand the Greetings page with varied social openers, or reorder the navigation so other pages are equally accessible')"
+    }}
+  ]
+}}
 
-### 1. Communication Profile
-Describe the user's apparent communication patterns, primary topics, and interaction style based on the data.
-
-### 2. Application Effectiveness
-What is working well for this user? Where does the current vocabulary and board layout appear to be supporting their communication effectively?
-
-### 3. Vocabulary & Coverage Gaps
-Where does the data suggest unmet vocabulary needs? Base this on "More Options" requests and the topics/themes of dynamic buttons selected — not on the presence of dynamic usage itself (since all pages have dynamic rows by design).
-
-### 4. Top Priorities for Improvement
-List 3–5 specific, actionable improvements to implement, ranked by impact. Be concrete (e.g. "Add static buttons for X on the Y board").
-
-### 5. User Profile Update Recommendations
-Based on usage patterns, what information should be added or updated in the user profile to improve AI-generated vocabulary suggestions? (e.g., topics, interests, communication contexts, people they interact with regularly)
-
-### 6. Partner Interaction Insights
-What do the wake word question patterns reveal about the user's social communication contexts and partner interaction needs?
-
-Keep the analysis practical and grounded in the data. Use plain language and specific examples from the data where possible."""
+Generate 6–10 findings that cover: communication patterns, vocabulary gaps (from More Options usage and dynamic button themes), pages or buttons used heavily vs. rarely, wake word interactions, and profile update suggestions. Each finding must be directly grounded in the data provided. Keep language plain and practical."""
 
         analysis_text = await _generate_gemini_content_with_fallback(
             prompt_text=prompt,
-            generation_config={"temperature": 0.4, "max_output_tokens": 2048, "thinking_config": {"thinking_budget": 0}},
+            generation_config={"temperature": 0.4, "max_output_tokens": 3000, "thinking_config": {"thinking_budget": 0}},
             account_id=account_id,
             aac_user_id=aac_user_id,
         )
+        # Try to parse structured JSON from the LLM response
+        import re as _re
+        json_match = _re.search(r'\{[\s\S]*\}', analysis_text)
+        if json_match:
+            try:
+                structured = json.loads(json_match.group(0))
+                if "findings" in structured:
+                    return JSONResponse(content={"structured": structured, "analysis": analysis_text})
+            except (json.JSONDecodeError, ValueError):
+                pass
         return JSONResponse(content={"analysis": analysis_text})
 
     except HTTPException:
@@ -24741,6 +24748,7 @@ def _make_pool_button_entry(
     grid_cols: int,
     default_button_action: str,
     fitz_hex: Optional[str] = None,
+    pool_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create a single static pool button dict (shared between regenerate_boards and backfill)."""
     variants = WORD_VARIANTS.get(str(word).strip().lower(), {})
@@ -24763,6 +24771,14 @@ def _make_pool_button_entry(
         btn['past_tense'] = variants['past_tense']
     if variants.get('plural'):
         btn['plural'] = variants['plural']
+    # Per-word sentiment takes priority over pool-level default
+    word_sentiment = POOL_WORD_SENTIMENT.get(str(word).strip().lower())
+    if word_sentiment:
+        btn['sentiment'] = word_sentiment
+    elif pool_key:
+        pool_sentiment = POOL_CATEGORY_DEFAULT_SENTIMENT.get(pool_key)
+        if pool_sentiment:
+            btn['sentiment'] = pool_sentiment
     return btn
 
 
@@ -24810,8 +24826,8 @@ async def _lookup_images_for_labels(
         'my', 'your', 'his', 'her', 'its', 'our', 'their', 'own','them'
         # Quantifiers / demonstratives acting as articles
         'some', 'any', 'this', 'that', 'these', 'those',
-        # Subject pronouns — e.g. "I want", "we can", "you need"
-        'i', 'we', 'you', 'he', 'she', 'they', 'it',
+        # Subject and object pronouns — e.g. "I want", "we can", "you need", "me too"
+        'i', 'me', 'we', 'you', 'he', 'she', 'they', 'it',
         # Contraction residuals after _norm strips apostrophes:
         # "I'm"→"i m", "we're"→"we re", "I've"→"i ve", "I'll"→"i ll", "I'd"→"i d", "he's"→"he s"
         'm', 're', 've', 'll', 'd', 's',
@@ -24846,6 +24862,8 @@ async def _lookup_images_for_labels(
         'if',
         # Reporting verb — "said he was hungry"→"hungry"
         'said',
+        # Polite prefix — "please stop"→"stop", "please help me"→"help me"
+        'please',
     })
 
     # Words that appear at the END of a label but don't contribute to the image key term.
@@ -24868,6 +24886,8 @@ async def _lookup_images_for_labels(
         'already', 'again', 'still', 'yet', 'then', 'next',
         # Polite single-word trailing fillers added by LLM: "can I have water please"
         'please',
+        # Object pronoun at tail: "hold it"→"hold", "find it"→"find", "take it"→"take"
+        'it',
     })
 
     # Multi-word trailing phrases stripped as a unit before single-word stop processing.
@@ -25123,6 +25143,20 @@ async def _lookup_images_for_labels(
     all_norm |= {kt for kt in key_term_map.values() if kt}
     all_norm |= {vb for vb in verb_base_map.values() if vb}
 
+    # Also add every intermediate form produced by stripping lead stops one at a time.
+    # This catches images whose subconcept is an intermediate stripping of the pool label —
+    # e.g. pool label "I want to say hi" → intermediate "want to say hi" matches the image
+    # even though the final key_term is "say hi".
+    for lbl in unique_labels:
+        words = (norm_map.get(lbl) or '').split()
+        for i in range(len(words) - 1):
+            if words[i] in _LEAD_STOPS:
+                intermediate = ' '.join(words[i + 1:])
+                if intermediate:
+                    all_norm.add(intermediate)
+            else:
+                break
+
     # For labels containing an apostrophe, also search the normalized spaced form
     # (apostrophe → space, then _norm rules) so images whose subconcept is stored
     # with an apostrophe (e.g. "ma'am", "don't want") are found.
@@ -25250,12 +25284,24 @@ async def _lookup_images_for_labels(
         })
 
     def _score(norm_label: str, cand: dict, key_term: str = '', verb_base: str = '') -> int:
-        # Negation mismatch guard: a positive label must not match a negative image and vice versa.
-        label_neg = norm_label.startswith('not ')
+        # Detect negation in any text: "not" as any word, or normalized contraction (don t, can t, won t).
+        def _has_neg(text: str) -> bool:
+            if not text:
+                return False
+            words = text.split()
+            if 'not' in words:
+                return True
+            return any(
+                words[i].endswith('n') and words[i + 1] == 't'
+                for i in range(len(words) - 1)
+            )
+        # Use same _has_neg for label and candidate so "don't care", "absolutely not", "won't you"
+        # all correctly match their corresponding negative images.
+        label_neg = _has_neg(norm_label) or _has_neg(key_term)
         cand_neg = (
-            cand["sub"].startswith('not ')
-            or cand["con"].startswith('not ')
-            or any(t.startswith('not ') for t in cand["all_terms"])
+            _has_neg(cand["sub"])
+            or _has_neg(cand["con"])
+            or any(_has_neg(t) for t in cand["all_terms"])
         )
         if label_neg != cand_neg:
             return -9999
@@ -25281,6 +25327,11 @@ async def _lookup_images_for_labels(
             score += 8000
         elif key_term and key_term != norm_label and key_term == cand["con"]:
             score += 7000
+        elif (cand["sub"] and len(cand["sub"].split()) > 1
+              and norm_label.endswith(' ' + cand["sub"])):
+            # Tier 7500: image subconcept is norm_label with leading stops partially stripped
+            # e.g. "I want to say hi" → intermediate "want to say hi" matches the image
+            score += 7500
         elif norm_label in cand["all_terms"]:
             # If we extracted a key term, a match on the full label (e.g. "with ice" matching
             # the "with" image's tags) is misleading — the stop word is driving the match, not
@@ -25587,7 +25638,7 @@ async def _assign_images_to_tap_config(
             _bpk = _pool_key(str(board.get('prompt_category') or '')) or _pool_key(str(board.get('label') or ''))
             new_buttons = []
             for idx, word in enumerate(pool):
-                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action)
+                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action, pool_key=_bpk)
                 ex = existing_by_label.get(str(word).strip().lower()) or existing_by_pool_idx.get(idx)
                 if ex:
                     for preserve in ('image_url', 'custom_audio_file', 'text_color',
@@ -30617,7 +30668,7 @@ async def list_tap_boards(
             new_buttons = []
             for idx, word in enumerate(pool):
                 fitz_hex = _get_fitz_hex_for_pool_word(word, _bpk2) if _fitz_enabled_backfill else None
-                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action, fitz_hex=fitz_hex)
+                btn = _make_pool_button_entry(idx, word, board['id'], idx >= max_on_page, grid_cols, default_action, fitz_hex=fitz_hex, pool_key=_bpk2)
                 existing = existing_by_pool_idx.get(idx)
                 if existing:
                     for preserve in ('image_url', 'custom_audio_file', 'text_color',
@@ -36277,36 +36328,15 @@ Respond with ONLY a JSON array of strings, e.g.: ["Castle", "go on ride", "I'm h
         static_rows = max(0, grid_rows - dynamic_rows)
         max_first_page = static_rows * per_row
 
-        # Classify buttons with Fitzgerald colors via LLM
+        # Classify buttons with Fitzgerald colors AND sentiment via shared LLM prompt
         fitz_colors: Dict[str, str] = {}
+        fitz_sentiments: Dict[str, str] = {}
         try:
             numbered_for_fitz = "\n".join(
-                f'{i+1}. id="loc_{i}" text="{label}"'
+                f'{i+1}. {label}'
                 for i, label in enumerate(button_labels[:button_count])
             )
-            fitz_prompt = f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
-
-Classify each word/phrase into EXACTLY ONE of these color categories (Modified Fitzgerald Key):
-- yellow   → pronouns (I, me, you, he, she, it, they, we, my, your, his, her, our, their, mine, etc.)
-- green    → verbs and action words (go, eat, want, like, do, is, am, are, have, feel, play, make, etc.)
-- orange   → nouns: specific people, places, objects, things (mom, school, ball, food, dog, home, pill, bandage, etc.)
-- blue     → adjectives and descriptors (big, happy, fast, good, hot, cold, sad, tired, hungry, etc.)
-- pink     → social words, greetings, expressions, prepositions (please, thank you, hello, in, on, at, with, to, for, etc.)
-- white    → conjunctions and determiners (and, but, or, because, the, a, an, this, that, some, etc.)
-- purple   → question words (what, where, who, when, why, how, which, whose, etc.)
-- red      → emergency words, negation, important safety (no, not, stop, danger, help!, call 911, don't, never, emergency, fire, can't breathe, etc.)
-- none     → cannot be classified
-
-CRITICAL RULE for multi-word phrases: Classify by the SEMANTICALLY DOMINANT word, not the first word.
-- Skip leading pronouns (I, we, you): "I feel" → green (feel=verb), "I am happy" → blue (happy=adjective)
-- Skip leading prepositions (to, for, with): "to go" → green (go=verb)
-- Exception: The single letter "I" alone is always yellow.
-- Medical supplies/equipment are always orange (nouns): pill, bandage, ice pack, thermometer, inhaler, etc.
-
-Buttons to classify:
-{numbered_for_fitz}
-
-Respond with ONLY a valid JSON array: [{{"id": "<id>", "color": "<color>"}}]"""
+            fitz_prompt = _build_fitzgerald_classify_prompt_with_sentiment(numbered_for_fitz)
             fitz_raw = await _generate_gemini_content_with_fallback(
                 prompt_text=fitz_prompt,
                 generation_config={"temperature": 0.1},
@@ -36319,21 +36349,23 @@ Respond with ONLY a valid JSON array: [{{"id": "<id>", "color": "<color>"}}]"""
                 fitz_raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:]).strip()
             start_idx = fitz_raw.find('[')
             if start_idx != -1:
-                import json as _json
-                fitz_results, _ = _json.JSONDecoder().raw_decode(fitz_raw, start_idx)
-                _FITZ_HEX = {'yellow': '#FFF176', 'green': '#A5D6A7', 'orange': '#FFCC80',
-                              'blue': '#90CAF9', 'pink': '#F8BBD0', 'white': '#F5F5F5',
-                              'purple': '#CE93D8', 'red': '#EF5350'}
-                for item in fitz_results:
-                    fitz_colors[item.get('id', '')] = _FITZ_HEX.get(item.get('color', ''), '#FFFFFF')
+                fitz_results, _ = json.JSONDecoder().raw_decode(fitz_raw, start_idx)
+                for idx_r, item in enumerate(fitz_results):
+                    key = f"loc_{idx_r}"
+                    color = item.get('fitzgeraldColor') or item.get('color', '')
+                    fitz_colors[key] = _FITZ_COLOR_HEX.get(color, '#FFFFFF')
+                    snt = item.get('sentiment', '')
+                    if snt in SENTIMENT_VALID_VALUES:
+                        fitz_sentiments[key] = snt
         except Exception as _fe:
             logging.warning(f"Bravo Assist fitz color error: {_fe}")
 
         buttons = []
         for i, label in enumerate(button_labels[:button_count]):
             is_overflow = i >= max_first_page
-            bg = fitz_colors.get(f"loc_{i}", '#FFFFFF')
-            buttons.append({
+            key = f"loc_{i}"
+            bg = fitz_colors.get(key, '#FFFFFF')
+            btn_entry: Dict[str, Any] = {
                 "id": f"loc_btn_{_uuid2.uuid4().hex[:8]}_{i}",
                 "label": label,
                 "text": label,
@@ -36348,7 +36380,10 @@ Respond with ONLY a valid JSON array: [{{"id": "<id>", "color": "<color>"}}]"""
                 "target_board_id": None,
                 "hidden": False,
                 "fitzgeraldColor": bg,
-            })
+            }
+            if key in fitz_sentiments:
+                btn_entry["sentiment"] = fitz_sentiments[key]
+            buttons.append(btn_entry)
 
         llm_prompt = f"Generate words and phrases for AAC communication at {location_name}{' with ' + people_present if people_present else ''}{' while ' + activity if activity else ''}. Focus on vocabulary relevant to this specific context."
         board_payload = {
@@ -36633,6 +36668,33 @@ class FitzgeraldMenuRequest(BaseModel):
     items: List[Dict]  # [{id, label}] — menu/board navigation items
 
 FITZGERALD_VALID_COLORS = {"yellow", "green", "orange", "blue", "pink", "white", "purple", "red", "none"}
+SENTIMENT_VALID_VALUES = {"positive", "negative", "neutral"}
+
+
+def _build_sentiment_classify_prompt(numbered_texts: str) -> str:
+    return f"""You are classifying short AAC communication phrases for sentiment.
+
+Classify each phrase as EXACTLY ONE of:
+- positive  → happy, joyful, excited, wanting something good, expressing gratitude or approval
+- negative  → sad, angry, hurting, refusing, expressing discomfort or disapproval
+- neutral   → factual statements, questions, navigation labels, requests without emotional charge
+
+Examples:
+- "I love this!" → positive
+- "I want to play" → positive
+- "I don't like it" → negative
+- "I'm sad" → negative
+- "Stop" → negative
+- "What is that?" → neutral
+- "Let's go" → neutral
+- "I want water" → neutral
+
+Phrases to classify:
+{numbered_texts}
+
+Respond with ONLY a valid JSON array in the SAME ORDER, no extra text:
+[{{"text": "<text>", "sentiment": "<positive|negative|neutral>"}}]"""
+
 
 def _build_fitzgerald_classify_prompt(numbered_labels: str) -> str:
     return f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
@@ -36655,6 +36717,36 @@ Words to classify:
 
 Respond with ONLY a valid JSON array in the SAME ORDER, no extra text:
 [{{"label": "<label>", "fitzgeraldColor": "<color>"}}]"""
+
+
+def _build_fitzgerald_classify_prompt_with_sentiment(numbered_labels: str) -> str:
+    return f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
+
+For each label return BOTH a fitzgeraldColor AND a sentiment.
+
+fitzgeraldColor — EXACTLY ONE of:
+- yellow   → pronouns (I, me, you, he, she, they, my, your, etc.)
+- green    → verbs and action words (go, eat, want, like, feel, play, do, etc.)
+- orange   → nouns: people, places, objects, things (mom, school, food, ball, pill, bandage, etc.)
+- blue     → adjectives and descriptors (big, happy, hot, cold, sad, tired, hungry, sick, etc.)
+- pink     → social words, greetings, and prepositions (please, thank you, hello, in, on, at, with, etc.)
+- white    → conjunctions and determiners (and, but, or, the, a, this, some, etc.)
+- purple   → question words (what, where, who, when, why, how, etc.)
+- red      → emergency, negation, safety (no, not, stop, danger, help!, call 911, don't, etc.)
+- none     → cannot be classified
+
+CRITICAL: For multi-word phrases classify by the SEMANTICALLY DOMINANT word, skipping leading pronouns/prepositions/articles.
+
+sentiment — EXACTLY ONE of:
+- positive  → happy, joyful, wanting something pleasant, expressing approval or gratitude
+- negative  → sad, angry, hurting, refusing, expressing discomfort, disapproval, or negation
+- neutral   → factual statements, questions, navigation labels, requests without emotional charge
+
+Words to classify:
+{numbered_labels}
+
+Respond with ONLY a valid JSON array in the SAME ORDER, no extra text:
+[{{"label": "<label>", "fitzgeraldColor": "<color>", "sentiment": "<positive|negative|neutral>"}}]"""
 
 
 def _get_fitz_hex(color_name: str) -> str:
@@ -36680,7 +36772,9 @@ async def fitzgerald_analyze_buttons(
 
     prompt = f"""You are classifying words and phrases for an AAC communication board using the Modified Fitzgerald Key.
 
-Classify each word/phrase into EXACTLY ONE of these color categories (Modified Fitzgerald Key):
+For each button return BOTH a fitzgeraldColor AND a sentiment.
+
+fitzgeraldColor — EXACTLY ONE of:
 - yellow   → pronouns (I, me, you, he, she, it, they, we, my, your, his, her, our, their, mine, etc.)
 - green    → verbs and action words (go, eat, want, like, do, is, am, are, have, feel, play, make, etc.)
 - orange   → nouns: specific people, places, objects, things (mom, school, pill, bandage, ice pack, ambulance, food, ball, etc.)
@@ -36700,11 +36794,16 @@ CRITICAL RULE for multi-word phrases: Classify by the SEMANTICALLY DOMINANT word
 - Medical supplies/equipment are always orange (nouns): pill, bandage, ice pack, thermometer, inhaler, wheelchair, etc.
 - Emergency actions are red: "call 911", "not breathing", "get help", "fire", "danger", "bleeding", etc.
 
+sentiment — EXACTLY ONE of:
+- positive  → happy, joyful, wanting something pleasant, expressing approval or gratitude
+- negative  → sad, angry, hurting, refusing, expressing discomfort, disapproval, or negation
+- neutral   → factual statements, questions, navigation labels, requests without emotional charge
+
 Buttons to classify:
 {numbered}
 
 Respond with ONLY a valid JSON array, one entry per button in the SAME ORDER, no extra text:
-[{{"id": "<id>", "fitzgeraldColor": "<color>"}}]"""
+[{{"id": "<id>", "fitzgeraldColor": "<color>", "sentiment": "<positive|negative|neutral>"}}]"""
 
     try:
         logging.info(f"Fitzgerald analyze: {len(static_buttons)} buttons for {account_id}/{aac_user_id}")
@@ -36727,6 +36826,8 @@ Respond with ONLY a valid JSON array, one entry per button in the SAME ORDER, no
         for r in results:
             if r.get("fitzgeraldColor") not in FITZGERALD_VALID_COLORS:
                 r["fitzgeraldColor"] = "none"
+            if r.get("sentiment") not in SENTIMENT_VALID_VALUES:
+                r["sentiment"] = "neutral"
         logging.info(f"Fitzgerald analyze: returning {len(results)} results")
         return {"results": results}
     except HTTPException:
@@ -36904,8 +37005,11 @@ async def _fitz_job_get(job_id: str) -> Optional[Dict]:
         return None
 
 
-async def _run_fitzgerald_apply_all(job_id: str, account_id: str, aac_user_id: str) -> None:
-    """Background task: apply Fitzgerald colors to all boards and menu items."""
+async def _run_fitzgerald_apply_all(job_id: str, account_id: str, aac_user_id: str, mode: str = "colors") -> None:
+    """Background task: apply Fitzgerald colors and/or sentiment to all boards and menu items.
+    mode='colors' applies both color and sentiment (and sets fitzgeraldColorCoding on each board).
+    mode='sentiment' applies only sentiment without changing colors.
+    """
     await _fitz_job_set(job_id, {"status": "running", "boards_done": 0, "boards_total": 0})
     try:
         config_data = await load_tap_nav_config(account_id, aac_user_id)
@@ -36926,7 +37030,7 @@ async def _run_fitzgerald_apply_all(job_id: str, account_id: str, aac_user_id: s
             ]
             if static_labels:
                 numbered = "\n".join(f'{i+1}. "{lbl}"' for i, lbl in enumerate(static_labels))
-                prompt = _build_fitzgerald_classify_prompt(numbered)
+                prompt = _build_fitzgerald_classify_prompt_with_sentiment(numbered)
                 try:
                     raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
                     raw = raw.strip()
@@ -36941,20 +37045,30 @@ async def _run_fitzgerald_apply_all(job_id: str, account_id: str, aac_user_id: s
                             color_map = {r['label'].lower(): r['fitzgeraldColor']
                                          for r in results
                                          if isinstance(r, dict) and r.get('label') and r.get('fitzgeraldColor') in FITZGERALD_VALID_COLORS}
+                            sentiment_map = {r['label'].lower(): r.get('sentiment', 'neutral')
+                                             for r in results
+                                             if isinstance(r, dict) and r.get('label')}
                             for b in btns:
                                 if not isinstance(b, dict) or b.get('button_type') == 'dynamic':
                                     continue
-                                fc = color_map.get((b.get('label') or '').lower())
-                                if fc and fc != 'none':
-                                    b['background_color'] = _get_fitz_hex(fc)
-                                    b['fitzgeraldColor'] = fc
-                            board['fitzgeraldColorCoding'] = True
+                                lbl_lower = (b.get('label') or '').lower()
+                                if mode == 'colors':
+                                    fc = color_map.get(lbl_lower)
+                                    if fc and fc != 'none':
+                                        b['background_color'] = _get_fitz_hex(fc)
+                                        b['fitzgeraldColor'] = fc
+                                snt = sentiment_map.get(lbl_lower)
+                                if snt in SENTIMENT_VALID_VALUES:
+                                    b['sentiment'] = snt
+                            if mode == 'colors':
+                                board['fitzgeraldColorCoding'] = True
                 except Exception as e:
                     logging.warning(f"Fitzgerald apply-all board error: {e}")
             boards_done += 1
             await _fitz_job_set(job_id, {"status": "running", "boards_done": boards_done, "boards_total": len(boards)})
 
-        _apply_fitzgerald_menu_colors(config_data.get('boards_menu') or [])
+        if mode == 'colors':
+            _apply_fitzgerald_menu_colors(config_data.get('boards_menu') or [])
         await save_tap_nav_config(account_id, aac_user_id, config_data)
         await _fitz_job_set(job_id, {"status": "done", "boards_done": boards_done, "boards_total": len(boards)})
     except Exception as e:
@@ -36965,15 +37079,19 @@ async def _run_fitzgerald_apply_all(job_id: str, account_id: str, aac_user_id: s
 @app.post("/api/fitzgerald/apply-all")
 async def fitzgerald_apply_all(
     background_tasks: BackgroundTasks,
-    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)],
+    mode: str = "colors"
 ):
-    """Start a background job to apply Fitzgerald colors to all boards and menu items."""
+    """Start a background job to apply Fitzgerald colors and/or sentiment to all boards.
+    mode='colors' (default): apply both Fitzgerald colors and sentiment.
+    mode='sentiment': apply only sentiment, leave colors unchanged.
+    """
     import uuid as _uuid
     account_id = current_ids["account_id"]
     aac_user_id = current_ids["aac_user_id"]
     job_id = f"fitz_{account_id}_{aac_user_id}_{_uuid.uuid4().hex[:8]}"
     await _fitz_job_set(job_id, {"status": "queued"})
-    background_tasks.add_task(_run_fitzgerald_apply_all, job_id, account_id, aac_user_id)
+    background_tasks.add_task(_run_fitzgerald_apply_all, job_id, account_id, aac_user_id, mode)
     return {"job_id": job_id, "status": "queued"}
 
 
@@ -36984,6 +37102,50 @@ async def fitzgerald_apply_all_status(job_id: str):
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
+
+
+class SentimentClassifyRequest(BaseModel):
+    texts: List[str]
+
+
+@app.post("/api/sentiment/classify")
+async def sentiment_classify(
+    request_data: SentimentClassifyRequest,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """Classify a list of texts as positive, negative, or neutral sentiment."""
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    texts = [t for t in (request_data.texts or []) if isinstance(t, str) and t.strip()]
+    if not texts:
+        return {"results": []}
+
+    numbered = "\n".join(f'{i+1}. "{t}"' for i, t in enumerate(texts))
+    prompt = _build_sentiment_classify_prompt(numbered)
+
+    try:
+        raw = await _generate_gemini_content_with_fallback(prompt, {"temperature": 0.1}, account_id, aac_user_id)
+        raw = raw.strip()
+        if raw.startswith("```"):
+            lines = raw.split("\n")
+            raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:]).strip()
+        start = raw.find('[')
+        if start == -1:
+            raise ValueError("No JSON array in LLM response")
+        decoder = json.JSONDecoder()
+        results, _ = decoder.raw_decode(raw, start)
+        if not isinstance(results, list):
+            raise ValueError("LLM did not return a JSON array")
+        for r in results:
+            if r.get("sentiment") not in SENTIMENT_VALID_VALUES:
+                r["sentiment"] = "neutral"
+        return {"results": results}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Sentiment classify error: {type(e).__name__}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Sentiment classification failed: {type(e).__name__}: {str(e)}")
 
 
 if __name__ == "__main__":

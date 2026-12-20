@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tap Board Builder</title>
+    <title>Tap Page Builder</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
     <script src="/static/admin_interface_navigation.js" defer></script>
@@ -103,7 +103,7 @@
             <button onclick="window.navigateToHome ? window.navigateToHome() : window.location.href='tap_interface.html'" class="h-10 w-10 flex items-center justify-center text-[#FB4F14] bg-white rounded-full transition-colors duration-200 text-base hover:bg-orange-100 focus:outline-none focus:ring-2 focus:ring-orange-500" title="Home">
                 <i class="fas fa-home"></i>
             </button>
-            <h1 class="ml-2 text-xl font-semibold">Board Builder</h1>
+            <h1 class="ml-2 text-xl font-semibold">Page Builder</h1>
         </div>
         <div class="admin-toolbar flex flex-wrap items-center gap-2">
             <a href="admin_pages.html" title="Pages &amp; Buttons" class="h-10 w-10 flex items-center justify-center text-[#FB4F14] bg-white rounded-full transition-colors duration-200 text-base hover:bg-orange-100"><i class="fas fa-th-large"></i></a>
@@ -132,7 +132,7 @@
             </div>
             <div class="ts-nav-item" data-ts-target="tap-section-board">
                 <i class="fas fa-th ts-nav-icon" style="color:#059669"></i>
-                <span>Board Settings</span>
+                <span>Page Settings</span>
             </div>
             <div class="ts-nav-item" data-ts-target="tap-section-menu">
                 <i class="fas fa-sitemap ts-nav-icon" style="color:#d97706"></i>
@@ -225,6 +225,28 @@
                     </div>
                 </div>
                 <div class="sgroup">
+                    <div class="sgroup-header"><i class="fas fa-th-large"></i> Grid Action Toolbar</div>
+                    <div class="srow">
+                        <div class="srow-meta">
+                            <span class="srow-label">Show Grid Action Toolbar</span>
+                            <span class="srow-desc">Display a vertical toolbar on the right side of the grid with Sort, Filter, Find, Past Tense, and Plural actions</span>
+                        </div>
+                        <div class="srow-ctrl">
+                            <label class="tog"><input type="checkbox" id="ts-showGridActionToolbar"><span class="tog-slider"></span></label>
+                        </div>
+                    </div>
+                    <div class="srow">
+                        <div class="srow-meta">
+                            <span class="srow-label">Update Sentiment</span>
+                            <span class="srow-desc">Re-analyze and assign positive/negative sentiment to all page buttons</span>
+                        </div>
+                        <div class="srow-ctrl">
+                            <button id="ts-sentimentApplyAllBtn" type="button" class="px-4 py-2 bg-teal-600 text-white rounded-md hover:bg-teal-700 text-sm font-medium">Update Sentiment</button>
+                            <span id="ts-sentimentApplyAllStatus" style="font-size:0.8rem;color:#6b7280;margin-left:0.75rem;"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="sgroup">
                     <div class="sgroup-header"><i class="fas fa-grip-horizontal"></i> Action Button Toolbar</div>
                     <div class="srow">
                         <div class="srow-meta">
@@ -248,10 +270,10 @@
                             <label class="tog"><input type="checkbox" id="ts-fitzgeraldColorCodingEnabled"><span class="tog-slider"></span></label>
                         </div>
                     </div>
-                    <div class="srow" id="ts-fitzUpdateRow" style="display:none;">
+                    <div class="srow" id="ts-fitzUpdateRow">
                         <div class="srow-meta">
-                            <span class="srow-label">Update Background Colors</span>
-                            <span class="srow-desc">Re-analyze and apply Fitzgerald colors to all buttons and menu items</span>
+                            <span class="srow-label">Update Colors</span>
+                            <span class="srow-desc">Apply Fitzgerald color coding to all pages and menu items (requires Fitzgerald Color Key enabled)</span>
                         </div>
                         <div class="srow-ctrl">
                             <button id="ts-fitzApplyAllBtn" type="button" class="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 text-sm font-medium">Update Colors</button>
@@ -272,9 +294,9 @@
             <div id="tap-section-board" class="ts-section">
                 <div class="border-b border-gray-200 bg-white shadow-sm sticky z-20" style="top:56px;">
                     <div class="px-4 py-3 flex flex-wrap items-center gap-3">
-                        <button id="saveBoardBtn" class="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700"><i class="fas fa-save mr-1"></i>Save Board</button>
-                        <button id="deleteBoardBtn" class="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700"><i class="fas fa-trash mr-1"></i>Delete Board</button>
-                        <button id="createNewBoardBtn" class="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"><i class="fas fa-plus mr-1"></i>Create New Board</button>
+                        <button id="saveBoardBtn" class="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700"><i class="fas fa-save mr-1"></i>Save Page</button>
+                        <button id="deleteBoardBtn" class="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700"><i class="fas fa-trash mr-1"></i>Delete Page</button>
+                        <button id="createNewBoardBtn" class="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"><i class="fas fa-plus mr-1"></i>Create New Page</button>
                     </div>
                 </div>
                 <div class="p-4">
@@ -282,7 +304,7 @@
             <div class="flex flex-wrap gap-3 items-end">
                 <div class="min-w-[360px] flex-1">
                     <div class="flex items-center gap-2 mb-1">
-                        <label for="selectBoard" class="block text-sm font-medium text-gray-700">Select Board</label>
+                        <label for="selectBoard" class="block text-sm font-medium text-gray-700">Select Page</label>
                         <button id="showMigrationOnlyBtn" type="button" class="text-xs px-2 py-1 bg-purple-100 text-purple-700 rounded hover:bg-purple-200 hidden" title="Show only boards created during migration that need configuration">Show Migration Boards</button>
                     </div>
                     <div class="flex flex-col gap-2">
@@ -295,7 +317,7 @@
         </div>
 
         <form id="boardForm" class="mb-6 p-4 border rounded-md bg-white">
-            <h3 class="text-xl font-semibold mb-3">Board Details</h3>
+            <h3 class="text-xl font-semibold mb-3">Page Details</h3>
             <div class="grid grid-cols-1 gap-4">
                 <div class="flex items-end gap-3">
                     <div class="flex-1">
@@ -311,7 +333,7 @@
 
         <div id="setAsHomeBoardModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center hidden" style="z-index: 6000;">
             <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-md mx-4">
-                <h3 class="text-lg font-bold text-gray-900 mb-3">Set as Home Board</h3>
+                <h3 class="text-lg font-bold text-gray-900 mb-3">Set as Home Page</h3>
                 <p id="setAsHomeBoardMsg" class="text-gray-700 text-sm mb-5"></p>
                 <div class="flex justify-end gap-3">
                     <button id="setAsHomeBoardCancel" type="button" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-md hover:bg-gray-300">Cancel</button>
@@ -322,13 +344,13 @@
 
         <div id="gridSectionHeader" class="bg-white px-4 pt-4 pb-2 border border-b-0 rounded-t-md sticky top-0 z-10">
             <div class="mb-2">
-                <h3 class="text-xl font-semibold mb-2">Board Buttons</h3>
+                <h3 class="text-xl font-semibold mb-2">Page Buttons</h3>
                 <div class="flex gap-2 flex-wrap">
                     <button id="insertButtonBtn" type="button" class="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700"><i class="fas fa-plus-square mr-1"></i>Insert Button</button>
                     <button id="aiBulkBuildBtn" type="button" class="px-4 py-2 bg-violet-600 text-white rounded-md hover:bg-violet-700"><i class="fas fa-wand-magic-sparkles mr-1"></i>Let Bravo Create Buttons</button>
                     <button id="setDynamicRowsBtn" type="button" class="px-4 py-2 bg-amber-600 text-white rounded-md hover:bg-amber-700"><i class="fas fa-sliders-h mr-1"></i>Dynamic Prompt</button>
                     <button id="setAllAfterSelectionBtn" type="button" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"><i class="fas fa-check-double mr-1"></i>Mass Update Action</button>
-                    <button id="createNextBoardsBtn" type="button" class="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"><i class="fas fa-sitemap mr-1"></i>Let Bravo Create Next Board</button>
+                    <button id="createNextBoardsBtn" type="button" class="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"><i class="fas fa-sitemap mr-1"></i>Let Bravo Create Next Page</button>
                 </div>
             </div>
             <div id="insertModeBar" class="hidden flex items-center gap-3 mb-2 px-3 py-2 bg-green-50 border-2 border-green-400 rounded-md text-green-800 text-sm font-medium">
@@ -530,12 +552,12 @@
                             </button>
                         </div>
                         <select id="afterSelection" class="w-full px-3 py-2 border border-gray-300 rounded-md">
-                            <option value="do_nothing">Do nothing (stay on current board)</option>
-                            <option value="navigate">Navigate to Target Board</option>
-                            <option value="navigate_home">Navigate to Home Board</option>
+                            <option value="do_nothing">Do nothing (stay on current page)</option>
+                            <option value="navigate">Navigate to Target Page</option>
+                            <option value="navigate_home">Navigate to Home Page</option>
                         </select>
                     </div>
-                    <div class="mb-4" id="targetBoardWrapper" style="display:none;"><label for="targetBoard" class="block text-sm font-medium text-gray-700 mb-2">Target Board</label><select id="targetBoard" class="w-full px-3 py-2 border border-gray-300 rounded-md"><option value="">-- Select board --</option></select></div>
+                    <div class="mb-4" id="targetBoardWrapper" style="display:none;"><label for="targetBoard" class="block text-sm font-medium text-gray-700 mb-2">Target Board</label><select id="targetBoard" class="w-full px-3 py-2 border border-gray-300 rounded-md"><option value="">-- Select page --</option></select></div>
                     <div class="mb-4 hidden" id="temporaryNavigationWrapper">
                         <label class="flex items-start">
                             <input type="checkbox" id="temporaryNavigation" class="mr-2 mt-1">
@@ -660,14 +682,14 @@
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-2">Action</label>
                 <select id="setAllAfterSelectionValue" class="w-full px-3 py-2 border border-gray-300 rounded-md">
-                    <option value="do_nothing">Do nothing (stay on current board)</option>
-                    <option value="navigate">Navigate to Target Board</option>
-                    <option value="navigate_home">Navigate to Home Board</option>
+                    <option value="do_nothing">Do nothing (stay on current page)</option>
+                    <option value="navigate">Navigate to Target Page</option>
+                    <option value="navigate_home">Navigate to Home Page</option>
                 </select>
             </div>
             <div id="setAllTargetBoardWrapper" class="mb-4 hidden">
                 <label class="block text-sm font-medium text-gray-700 mb-2">Target Board</label>
-                <select id="setAllTargetBoard" class="w-full px-3 py-2 border border-gray-300 rounded-md"><option value="">-- Select board --</option></select>
+                <select id="setAllTargetBoard" class="w-full px-3 py-2 border border-gray-300 rounded-md"><option value="">-- Select page --</option></select>
             </div>
             <div class="flex justify-end gap-2 mt-5">
                 <button id="setAllAfterSelectionCancelBtn" class="px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400">Cancel</button>
@@ -755,7 +777,7 @@
                 </div>
                 <div class="flex items-start gap-2 mt-5 p-3 bg-amber-50 border border-amber-300 rounded-md text-sm text-amber-800">
                     <i class="fas fa-exclamation-triangle mt-0.5 flex-shrink-0"></i>
-                    <span><strong>Warning:</strong> Generating buttons will replace all existing buttons on this board.</span>
+                    <span><strong>Warning:</strong> Generating buttons will replace all existing buttons on this page.</span>
                 </div>
                 <div class="flex justify-end gap-2 mt-4">
                     <button id="aiBulkCancelBtn" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 text-sm">Cancel</button>
@@ -783,13 +805,13 @@
                         <label for="aiBulkAfterSelection" class="block text-sm font-medium text-gray-700 mb-2">Default Action</label>
                         <select id="aiBulkAfterSelection" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
                             <option value="do_nothing">Do nothing (default)</option>
-                            <option value="navigate">Navigate to Target Board</option>
-                            <option value="navigate_home">Navigate to Home Board</option>
+                            <option value="navigate">Navigate to Target Page</option>
+                            <option value="navigate_home">Navigate to Home Page</option>
                         </select>
                     </div>
                     <div id="aiBulkTargetBoardWrapper" class="hidden">
                         <label for="aiBulkTargetBoard" class="block text-sm font-medium text-gray-700 mb-2">Target Board</label>
-                        <select id="aiBulkTargetBoard" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"><option value="">-- Select board --</option></select>
+                        <select id="aiBulkTargetBoard" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"><option value="">-- Select page --</option></select>
                     </div>
                     <div>
                         <label for="aiBulkBgColor" class="block text-sm font-medium text-gray-700 mb-2">Button Color</label>
@@ -887,7 +909,7 @@
         <div class="bg-white rounded-lg shadow-xl p-6 w-full mx-4 flex flex-col" style="max-width:560px; max-height:90vh; overflow-y:auto;">
             <!-- Header -->
             <div class="flex items-center justify-between mb-5">
-                <h3 class="text-lg font-bold text-gray-900"><i class="fas fa-plus-circle text-indigo-600 mr-2"></i>Create New Board</h3>
+                <h3 class="text-lg font-bold text-gray-900"><i class="fas fa-plus-circle text-indigo-600 mr-2"></i>Create New Page</h3>
                 <button id="cbwCloseBtn" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
             </div>
 
@@ -911,7 +933,7 @@
 
             <!-- Step 1: Board Name + AI/Manual choice -->
             <div id="cbwStep1" class="cbw-step">
-                <p class="text-sm text-gray-500 mb-4">Give your new board a name.</p>
+                <p class="text-sm text-gray-500 mb-4">Give your new page a name.</p>
                 <!-- Page Type -->
                 <div class="mb-4">
                   <p class="text-sm font-semibold text-gray-700 mb-2">Page Type</p>
@@ -928,10 +950,10 @@
                     </label>
                   </div>
                 </div>
-                <label class="block text-sm font-medium text-gray-700 mb-1" for="cbwBoardName">Board Name <span class="text-red-500">*</span></label>
+                <label class="block text-sm font-medium text-gray-700 mb-1" for="cbwBoardName">Page Name <span class="text-red-500">*</span></label>
                 <input type="text" id="cbwBoardName" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="e.g. Morning Routine, Feelings, School">
                 <p class="text-xs text-gray-400 mt-1 mb-1">Tip: choose a short, descriptive name the user will recognize in the menu.</p>
-                <p id="cbwDupNameWarn" class="hidden text-xs text-amber-700 bg-amber-50 border border-amber-300 rounded px-2 py-1.5 mb-4"><i class="fas fa-exclamation-triangle mr-1"></i>A board with this name already exists. Rename it to create a new board, or continue to replace the existing one.</p>
+                <p id="cbwDupNameWarn" class="hidden text-xs text-amber-700 bg-amber-50 border border-amber-300 rounded px-2 py-1.5 mb-4"><i class="fas fa-exclamation-triangle mr-1"></i>A page with this name already exists. Rename it to create a new page, or continue to replace the existing one.</p>
                 <div id="cbwDupNameWarnSpacer" class="mb-4"></div>
                 <p class="text-sm font-medium text-gray-700 mb-3">Would you like Bravo AI to create the buttons?</p>
                 <div class="flex gap-3">
@@ -1003,7 +1025,7 @@
                         <label for="cbwAfterSelection" class="block text-sm font-medium text-gray-700 mb-2">Default Action</label>
                         <select id="cbwAfterSelection" class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
                             <option value="do_nothing">Do nothing (default)</option>
-                            <option value="navigate_home">Navigate to Home Board</option>
+                            <option value="navigate_home">Navigate to Home Page</option>
                         </select>
                     </div>
                     <div>
@@ -1025,7 +1047,7 @@
 
             <!-- Step 5: Menu Assignment + Create Board -->
             <div id="cbwStep5" class="cbw-step hidden">
-                <p class="text-sm text-gray-500 mb-4">Where should this board appear in the Tap Interface navigation menu?</p>
+                <p class="text-sm text-gray-500 mb-4">Where should this page appear in the Tap Interface navigation menu?</p>
                 <div id="cbwMenuOptions" class="space-y-2">
                     <label class="cbw-menu-option">
                         <input type="radio" name="cbwMenuPlacement" value="none" checked class="mt-0.5 flex-shrink-0">
@@ -1081,14 +1103,14 @@
     <div id="createNextBoardsModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center hidden" style="z-index: 6200;">
         <div class="bg-white rounded-lg shadow-xl p-6 max-w-2xl w-full mx-4 flex flex-col" style="max-height:90vh;">
             <div class="flex items-center justify-between mb-4">
-                <h3 class="text-lg font-semibold text-gray-900">Create Next Boards — <span id="cnbBoardLabel" class="text-indigo-700"></span></h3>
+                <h3 class="text-lg font-semibold text-gray-900">Create Next Pages — <span id="cnbBoardLabel" class="text-indigo-700"></span></h3>
                 <button onclick="closeCreateNextBoardsModal()" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
             </div>
 
             <!-- Loading state -->
             <div id="cnbLoading" class="flex flex-col items-center py-10 gap-3">
                 <div class="animate-spin rounded-full h-10 w-10 border-4 border-indigo-600 border-t-transparent"></div>
-                <p class="text-sm text-gray-500">Checking existing boards…</p>
+                <p class="text-sm text-gray-500">Checking existing pages…</p>
             </div>
 
             <!-- Button decision list -->
@@ -1470,7 +1492,7 @@
             let currentValue = select.value || forceBoardIdToShow;
             if (forceBoardIdToShow) currentValue = forceBoardIdToShow;
 
-            select.innerHTML = '<option value="">-- Select Board --</option>';
+            select.innerHTML = '<option value="">-- Select Page --</option>';
 
             // Filter out special non-traditional pages (Spell, Games, Numbers)
             const editableBoards = allBoards.filter(board => {
@@ -1509,7 +1531,7 @@
         function toggleMigrationBoardsFilter() {
             showMigrationBoardsOnly = !showMigrationBoardsOnly;
             const btn = document.getElementById('showMigrationOnlyBtn');
-            btn.textContent = showMigrationBoardsOnly ? 'Show All Boards' : 'Show Migration Boards';
+            btn.textContent = showMigrationBoardsOnly ? 'Show All Pages' : 'Show Migration Pages';
             btn.classList.toggle('bg-purple-200', showMigrationBoardsOnly);
             btn.classList.toggle('bg-purple-100', !showMigrationBoardsOnly);
             btn.classList.toggle('text-purple-900', showMigrationBoardsOnly);
@@ -1906,7 +1928,7 @@
                         if (menuIframe) menuIframe.contentWindow.location.reload();
                     } catch (menuErr) {
                         console.error('[cbwCreateBoard] menu error:', menuErr);
-                        showNotification('Board created but menu assignment failed — add it via Menu Settings', 'error');
+                        showNotification('Page created but menu assignment failed — add it via Menu Settings', 'error');
                     }
                 }
                 _cbwClose();
@@ -1930,7 +1952,7 @@
                 }
             } catch (err) {
                 console.error('[cbwCreateBoard]', err);
-                showNotification('Failed to create board: ' + err.message, 'error');
+                showNotification('Failed to create page: ' + err.message, 'error');
                 btn.disabled = false; btn.innerHTML = '<i class="fas fa-check"></i> Create Board';
             }
         }
@@ -2214,10 +2236,10 @@
             const boardLabel = String(document.getElementById('boardLabel')?.value || currentBoardData.label || 'this board').trim();
             const currentHomeLabel = getCurrentHomeBoardLabel();
             const isAlreadyHome = currentBoardData.id === String(boardSettings?.home_board_id || '').trim();
-            if (isAlreadyHome) { showNotification(`"${boardLabel}" is already the Home board`, 'info'); return; }
+            if (isAlreadyHome) { showNotification(`"${boardLabel}" is already the Home page`, 'info'); return; }
             const msg = currentHomeLabel
-                ? `Replace "${currentHomeLabel}" with "${boardLabel}" as the Home board?`
-                : `Set "${boardLabel}" as the Home board?`;
+                ? `Replace "${currentHomeLabel}" with "${boardLabel}" as the Home page?`
+                : `Set "${boardLabel}" as the Home page?`;
             document.getElementById('setAsHomeBoardMsg').textContent = msg;
             document.getElementById('setAsHomeBoardModal').classList.remove('hidden');
         }
@@ -2247,7 +2269,7 @@
                 if (data.board_settings) boardSettings = data.board_settings;
                 showNotification(`"${currentBoardData.label || 'Board'}" is now the Home board`, 'success');
             } catch (err) {
-                showNotification('Failed to set Home board: ' + err.message, 'error');
+                showNotification('Failed to set Home page: ' + err.message, 'error');
             }
         }
 
@@ -2419,7 +2441,7 @@
                                 i.title = 'Temporary navigation (return after one selection)';
                             } else {
                                 i.textContent = '→';
-                                i.title = 'Navigates to board';
+                                i.title = 'Navigates to page';
                             }
                             buttonDiv.appendChild(i);
                         }
@@ -2427,7 +2449,7 @@
                             const i = document.createElement('div');
                             i.className = 'button-indicator indicator-nav';
                             i.textContent = '⌂';
-                            i.title = 'Navigates to Home board';
+                            i.title = 'Navigates to Home page';
                             buttonDiv.appendChild(i);
                         }
                         else if (buttonData.action_type === 'audio') { const i = document.createElement('div'); i.className = 'button-indicator indicator-audio'; i.textContent = '♪'; i.title = 'Plays custom audio'; buttonDiv.appendChild(i); }
@@ -2723,7 +2745,7 @@
 
         function populateTargetBoardDropdown(selectedValue = '') {
             const select = document.getElementById('targetBoard');
-            select.innerHTML = '<option value="">No board navigation</option>';
+            select.innerHTML = '<option value="">No page navigation</option>';
             const sortedBoards = getBoardsSortedByLabel(allBoards);
             sortedBoards.forEach(board => { const option = document.createElement('option'); option.value = board.id; option.textContent = board.label || board.id; if (board.id === selectedValue) option.selected = true; select.appendChild(option); });
         }
@@ -2918,10 +2940,10 @@
             const afterSelection = document.getElementById('afterSelection').value;
             const temporaryNavigation = document.getElementById('temporaryNavigation').checked;
             const actionText = afterSelection === 'navigate'
-                ? (temporaryNavigation ? 'Navigate to Target Board, then return after one selection' : 'Navigate to Target Board')
+                ? (temporaryNavigation ? 'Navigate to Target Page, then return after one selection' : 'Navigate to Target Page')
                 : afterSelection === 'navigate_home'
-                    ? 'Navigate to configured Home board'
-                    : 'Do nothing (stay on current board)';
+                    ? 'Navigate to configured Home page'
+                    : 'Do nothing (stay on current page)';
             
             document.getElementById('buttonTypeInfo').textContent = buttonType === 'dynamic' ? 'Dynamic (AI)' : 'Static';
             document.getElementById('actionInfo').textContent = actionText;
@@ -2929,10 +2951,10 @@
 
         function openSetAllAfterSelectionModal() {
             if (!currentBoardData) { showNotification('Select or create a board first', 'error'); return; }
-            if (isBoardReadOnly(currentBoardData)) { showNotification('This board is read-only', 'error'); return; }
+            if (isBoardReadOnly(currentBoardData)) { showNotification('This page is read-only', 'error'); return; }
             if (String(currentBoardData?.board_type || 'ai') !== 'static') { showNotification('This board has no static rows to update', 'error'); return; }
             const buttons = Array.isArray(currentBoardData.buttons) ? currentBoardData.buttons : [];
-            if (!buttons.some(b => String(b.label || '').trim())) { showNotification('No buttons on this board yet', 'error'); return; }
+            if (!buttons.some(b => String(b.label || '').trim())) { showNotification('No buttons on this page yet', 'error'); return; }
             // Pre-select the most common after_selection value currently on the board
             const counts = {};
             buttons.forEach(b => { const v = b.after_selection || 'do_nothing'; counts[v] = (counts[v] || 0) + 1; });
@@ -2941,7 +2963,7 @@
             document.getElementById('setAllTargetBoardWrapper').classList.toggle('hidden', dominant !== 'navigate');
             // Populate target board dropdown
             const sel = document.getElementById('setAllTargetBoard');
-            sel.innerHTML = '<option value="">-- Select board --</option>';
+            sel.innerHTML = '<option value="">-- Select page --</option>';
             getBoardsSortedByLabel(allBoards).forEach(board => {
                 const opt = document.createElement('option');
                 opt.value = board.id;
@@ -2960,7 +2982,7 @@
             const afterSelection = document.getElementById('setAllAfterSelectionValue').value;
             const targetBoardId = afterSelection === 'navigate' ? document.getElementById('setAllTargetBoard').value.trim() : null;
             if (afterSelection === 'navigate' && !targetBoardId) {
-                showNotification('Select a target board for Navigate', 'error');
+                showNotification('Select a target page for Navigate', 'error');
                 return;
             }
             const actionType = afterSelection === 'navigate' ? 'navigate' : 'announce';
@@ -2997,7 +3019,7 @@
         async function applySetDynamicRows(e) {
             if (e) { e.preventDefault(); e.stopPropagation(); }
             if (!currentBoardData) { showNotification('Select or create a board first', 'error'); return; }
-            if (isBoardReadOnly(currentBoardData)) { showNotification('This board is read-only', 'error'); return; }
+            if (isBoardReadOnly(currentBoardData)) { showNotification('This page is read-only', 'error'); return; }
 
             // Only update the prompt fields — dynamic row count is not editable here
             const promptVal = document.getElementById('dynamicRowsPromptInput').value.trim();
@@ -3011,14 +3033,14 @@
                 await saveBoard();
                 renderButtonGrid();
             } catch (error) {
-                console.error('Error saving board dynamic rows:', error);
-                showNotification('Error saving board settings: ' + error.message, 'error');
+                console.error('Error saving page dynamic rows:', error);
+                showNotification('Error saving page settings: ' + error.message, 'error');
             }
         }
 
         function openAIBulkBuilderModal() {
             if (!currentBoardData) { showNotification('Select or create a board first', 'error'); return; }
-            if (isBoardReadOnly(currentBoardData)) { showNotification('This board is read-only', 'error'); return; }
+            if (isBoardReadOnly(currentBoardData)) { showNotification('This page is read-only', 'error'); return; }
             if (String(currentBoardData?.board_type || 'ai') === 'ai') { showNotification('This board is fully AI-generated — add static rows first via Configure Dynamic Rows', 'error'); return; }
             aiBulkPreviewOptions = [];
             _abiEditableOptions = [];
@@ -3058,7 +3080,7 @@
 
         function populateAIBulkTargetBoardDropdown(selectedValue = '') {
             const select = document.getElementById('aiBulkTargetBoard');
-            select.innerHTML = '<option value="">-- Select board --</option>';
+            select.innerHTML = '<option value="">-- Select page --</option>';
             const sortedBoards = getBoardsSortedByLabel(allBoards);
             sortedBoards.forEach(board => {
                 const option = document.createElement('option');
@@ -3448,7 +3470,7 @@
             const afterSelection = document.getElementById('aiBulkAfterSelection').value;
             const targetBoardId = document.getElementById('aiBulkTargetBoard').value.trim();
             const backgroundColor = document.getElementById('aiBulkBgColor').value.trim() || '#FFFFFF';
-            if (afterSelection === 'navigate' && !targetBoardId) { showNotification('Select a target board for Navigate', 'error'); return; }
+            if (afterSelection === 'navigate' && !targetBoardId) { showNotification('Select a target page for Navigate', 'error'); return; }
             const boardExplicitDynamic = (currentBoardData?.dynamic_rows !== null && currentBoardData?.dynamic_rows !== undefined)
                 ? Number(currentBoardData.dynamic_rows) : (useHybridPages ? tapDynamicRows : 0);
             const maxStaticRow = Math.max(0, tapWordsRows - boardExplicitDynamic);
@@ -3491,7 +3513,7 @@
 
         async function saveBoard() {
             if (!currentBoardData) { showNotification('Select or create a board first', 'error'); return; }
-            if (isBoardReadOnly(currentBoardData)) { showNotification('This board is read-only', 'error'); return; }
+            if (isBoardReadOnly(currentBoardData)) { showNotification('This page is read-only', 'error'); return; }
             const boardType = String(currentBoardData.board_type || 'ai').toLowerCase();
             const staticRowsCount = getStaticRowsCount();
             let buttons = currentBoardData.buttons || [];
@@ -3531,7 +3553,7 @@
                 boardSettings = body.board_settings || boardSettings;
                 await loadBoards();
                 if (body.board && body.board.id) { document.getElementById('selectBoard').value = body.board.id; handleBoardSelected(); }
-                showNotification('Board saved', 'success');
+                showNotification('Page saved', 'success');
                 if (pendingImageAssignmentAfterSave) {
                     pendingImageAssignmentAfterSave = false;
                     assignImagesInBackground();
@@ -3575,7 +3597,7 @@
 
         async function deleteBoard() {
             if (!currentBoardData || !currentBoardData.id) { showNotification('Select an existing board first', 'error'); return; }
-            if (isBoardReadOnly(currentBoardData)) { showNotification('This board is read-only', 'error'); return; }
+            if (isBoardReadOnly(currentBoardData)) { showNotification('This page is read-only', 'error'); return; }
             if (!confirm(`Delete board "${currentBoardData.label || currentBoardData.id}"?`)) return;
             try {
                 const response = await fetch('/api/tap-interface/boards/' + encodeURIComponent(currentBoardData.id), { method: 'DELETE', headers: getAuthHeaders(null) });
@@ -3583,7 +3605,7 @@
                 currentBoardData = null;
                 await loadBoards();
                 clearBoardForm();
-                showNotification('Board deleted', 'success');
+                showNotification('Page deleted', 'success');
             } catch (error) { console.error(error); showNotification('Delete failed: ' + error.message, 'error'); }
         }
 
@@ -3946,7 +3968,7 @@
             const target = (document.getElementById('tbTargetLanguage')?.value || '').trim();
             if (!target) { setInlineStatus('tbTranslateStatus', 'Select a target language.', 'error'); return; }
             const checkedBoxes = Array.from(document.querySelectorAll('#tbBoardList input[type="checkbox"]:checked'));
-            if (checkedBoxes.length === 0) { setInlineStatus('tbTranslateStatus', 'Select at least one board.', 'error'); return; }
+            if (checkedBoxes.length === 0) { setInlineStatus('tbTranslateStatus', 'Select at least one page.', 'error'); return; }
 
             const sourceRaw = (document.getElementById('tbSourceLanguage')?.value || '').trim();
             const targetLocale = getBoardTranslateLocale(target);
@@ -4039,7 +4061,7 @@
                 if (currentBoardData) { const refreshed = allBoards.find(b => b.id === currentBoardData.id); if (refreshed) { currentBoardData = JSON.parse(JSON.stringify(refreshed)); renderButtonGrid(); } }
                 const menuNote = translateMenus ? ' Menu items translated.' : '';
                 if (errors.length) setInlineStatus('tbTranslateStatus', `Done with errors: ${errors.join('; ')}`, 'error');
-                else setInlineStatus('tbTranslateStatus', `Translation complete. ${totalButtons} button label(s) updated across ${checkedBoxes.length} board(s).${menuNote}`, 'success');
+                else setInlineStatus('tbTranslateStatus', `Translation complete. ${totalButtons} button label(s) updated across ${checkedBoxes.length} page(s).${menuNote}`, 'success');
             } catch (err) {
                 setInlineStatus('tbTranslateStatus', 'Translation failed: ' + err.message, 'error');
             } finally { btn.disabled = false; }
@@ -4047,7 +4069,7 @@
 
         async function performInlineReassign() {
             const checkedBoxes = Array.from(document.querySelectorAll('#riBoardList input[type="checkbox"]:checked'));
-            if (checkedBoxes.length === 0) { setInlineStatus('riStatus', 'Select at least one board.', 'error'); return; }
+            if (checkedBoxes.length === 0) { setInlineStatus('riStatus', 'Select at least one page.', 'error'); return; }
             const isAll = checkedBoxes.length === allBoards.length;
             const btn = document.getElementById('riReassignNowBtn');
             btn.disabled = true;
@@ -4077,7 +4099,7 @@
 
         async function openCreateNextBoardsModal() {
             if (!currentBoardData?.id) {
-                showNotification('Select a board first', 'error');
+                showNotification('Select a page first', 'error');
                 return;
             }
             const modal = document.getElementById('createNextBoardsModal');
@@ -4100,7 +4122,7 @@
                 document.getElementById('cnbContent').classList.remove('hidden');
             } catch (err) {
                 modal.classList.add('hidden');
-                showNotification('Failed to load board status: ' + err.message, 'error');
+                showNotification('Failed to load page status: ' + err.message, 'error');
             }
         }
 
@@ -4181,8 +4203,8 @@
             document.getElementById('cnbProgress').classList.remove('hidden');
             document.getElementById('cnbProgressMsg').textContent =
                 generateCount > 0
-                    ? `Generating ${generateCount} board${generateCount === 1 ? '' : 's'} with AI… this may take a moment.`
-                    : 'Linking boards…';
+                    ? `Generating ${generateCount} page${generateCount === 1 ? '' : 's'} with AI… this may take a moment.`
+                    : 'Linking pages…';
 
             try {
                 const resp = await fetch('/api/tap-interface/boards/create-next-boards', {
@@ -4211,7 +4233,7 @@
                 if (data.boards_created) parts.push(`${data.boards_created} created`);
                 if (data.boards_updated) parts.push(`${data.boards_updated} replaced`);
                 if (data.use_existing_linked) parts.push(`${data.use_existing_linked} linked`);
-                showNotification('Boards processed: ' + (parts.join(', ') || 'done'), 'success');
+                showNotification('Pages processed: ' + (parts.join(', ') || 'done'), 'success');
             } catch (err) {
                 console.error('Create Next Boards failed:', err);
                 document.getElementById('cnbProgress').classList.add('hidden');
@@ -4338,10 +4360,10 @@
             <div class="p-6">
                 <div class="mb-6 bg-gradient-to-r from-indigo-50 to-blue-50 p-4 rounded-lg border-l-4 border-indigo-500">
                     <h3 class="text-lg font-bold text-indigo-900 mb-2">
-                        <i class="fas fa-table-cells-large text-indigo-600 mr-2"></i>Board Builder Guide
+                        <i class="fas fa-table-cells-large text-indigo-600 mr-2"></i>Page Builder Guide
                     </h3>
                     <p class="text-sm text-gray-700">
-                        The Board Builder is where you configure the Tap Interface — grid layout, boards, buttons, navigation menus, translations, and data migration.
+                        The Page Builder is where you configure the Tap Interface — grid layout, pages, buttons, navigation menus, translations, and data migration.
                         Use the left navigation to move between sections. Click any topic below to expand it.
                     </p>
                 </div>
@@ -4367,44 +4389,44 @@
                             </ul>
                         </div>
                         <div class="bg-yellow-50 border-l-4 border-yellow-500 p-3 rounded">
-                            <p class="text-xs text-gray-700"><strong>Tip:</strong> After saving Global Settings the board grid in Board Settings will refresh automatically to show the updated layout.</p>
+                            <p class="text-xs text-gray-700"><strong>Tip:</strong> After saving Global Settings the page grid in Page Settings will refresh automatically to show the updated layout.</p>
                         </div>
                     `)}
 
-                    ${guideItem('fas fa-th', 'text-green-600', 'Board Settings — Overview', `
-                        <p><strong>Purpose:</strong> Create, select, and configure individual communication boards and their buttons.</p>
+                    ${guideItem('fas fa-th', 'text-green-600', 'Page Settings — Overview', `
+                        <p><strong>Purpose:</strong> Create, select, and configure individual communication pages and their buttons.</p>
                         <div class="bg-green-50 border-l-4 border-green-500 p-3 rounded">
                             <p class="text-sm font-semibold text-green-900 mb-1">Toolbar (always visible at top)</p>
                             <ul class="text-xs text-gray-700 ml-4 space-y-1">
-                                <li>• <strong>Save Board:</strong> Saves all unsaved changes to the current board. Changes are <em>not</em> saved automatically.</li>
-                                <li>• <strong>Delete Board:</strong> Permanently removes the current board.</li>
-                                <li>• <strong>Create New Board:</strong> Opens a prompt to name and create a new blank board.</li>
+                                <li>• <strong>Save Page:</strong> Saves all unsaved changes to the current page. Changes are <em>not</em> saved automatically.</li>
+                                <li>• <strong>Delete Page:</strong> Permanently removes the current page.</li>
+                                <li>• <strong>Create New Page:</strong> Opens a prompt to name and create a new blank page.</li>
                             </ul>
                         </div>
                         <div class="bg-gray-50 border-l-4 border-gray-400 p-3 rounded">
-                            <p class="text-sm font-semibold text-gray-800 mb-1">Board Selector</p>
+                            <p class="text-sm font-semibold text-gray-800 mb-1">Page Selector</p>
                             <ul class="text-xs text-gray-700 ml-4 space-y-1">
-                                <li>• Use the <strong>Select Board</strong> dropdown to switch between existing boards.</li>
-                                <li>• <strong>Set as Home Board:</strong> Marks this board as the one that opens first when the user launches the Tap Interface.</li>
-                                <li>• Migration boards imported from TouchChat appear in the list after import; use <em>Show Migration Boards</em> to filter them.</li>
+                                <li>• Use the <strong>Select Page</strong> dropdown to switch between existing pages.</li>
+                                <li>• <strong>Set as Home Page:</strong> Marks this page as the one that opens first when the user launches the Tap Interface.</li>
+                                <li>• Migration pages imported from TouchChat appear in the list after import; use <em>Show Migration Pages</em> to filter them.</li>
                             </ul>
                         </div>
                         <div class="bg-blue-50 border-l-4 border-blue-500 p-3 rounded">
-                            <p class="text-sm font-semibold text-blue-900 mb-1">Board Mode</p>
+                            <p class="text-sm font-semibold text-blue-900 mb-1">Page Mode</p>
                             <ul class="text-xs text-gray-700 ml-4 space-y-1">
-                                <li>• <strong>Static Board:</strong> All buttons are manually defined — labels, speech text, and navigation targets are fixed.</li>
-                                <li>• <strong>AI-defined Board:</strong> Buttons are generated dynamically by AI based on an LLM prompt you provide. Supports topic, example phrases, and exclusion words.</li>
-                                <li>• <strong>System Board:</strong> Read-only boards built into the system — cannot be edited.</li>
+                                <li>• <strong>Static Page:</strong> All buttons are manually defined — labels, speech text, and navigation targets are fixed.</li>
+                                <li>• <strong>AI-defined Page:</strong> Buttons are generated dynamically by AI based on an LLM prompt you provide. Supports topic, example phrases, and exclusion words.</li>
+                                <li>• <strong>System Page:</strong> Read-only pages built into the system — cannot be edited.</li>
                             </ul>
                         </div>
                     `)}
 
-                    ${guideItem('fas fa-plus-square', 'text-green-600', 'Board Settings — Board Buttons', `
-                        <p><strong>Purpose:</strong> View and edit every button slot on the current board. The grid reflects the Word Rows and column count from Global Settings.</p>
+                    ${guideItem('fas fa-plus-square', 'text-green-600', 'Page Settings — Page Buttons', `
+                        <p><strong>Purpose:</strong> View and edit every button slot on the current page. The grid reflects the Word Rows and column count from Global Settings.</p>
                         <div class="space-y-2">
                             <div class="bg-gradient-to-r from-orange-100 to-orange-50 border-l-4 border-orange-500 p-3 rounded">
                                 <span class="font-semibold text-orange-900">🧭 Navigation buttons (amber border)</span>
-                                <p class="text-xs text-gray-700 mt-1">Tapping navigates the user to another board.</p>
+                                <p class="text-xs text-gray-700 mt-1">Tapping navigates the user to another page.</p>
                             </div>
                             <div class="bg-gradient-to-r from-green-100 to-green-50 border-l-4 border-green-500 p-3 rounded">
                                 <span class="font-semibold text-green-900">💬 Speech buttons (green border)</span>
@@ -4420,30 +4442,30 @@
                             </div>
                         </div>
                         <div class="bg-green-50 border-l-4 border-green-500 p-3 rounded mt-2">
-                            <p class="text-sm font-semibold text-green-900 mb-1">Board Button Toolbar</p>
+                            <p class="text-sm font-semibold text-green-900 mb-1">Page Button Toolbar</p>
                             <ul class="text-xs text-gray-700 ml-4 space-y-1">
                                 <li>• <strong>Insert Button:</strong> Click this to enter Insert Mode. Click any existing button in the grid to mark the insertion point (it highlights green). Click <em>Confirm</em> to insert a new blank button before it — existing buttons shift right and down. The new button opens immediately for editing.</li>
-                                <li>• <strong>Let Bravo Create Buttons:</strong> AI auto-populates the full board based on the board's topic prompt.</li>
-                                <li>• <strong>Dynamic Prompt:</strong> Configure the AI prompt and row count for AI-generated (dynamic) rows on this board.</li>
+                                <li>• <strong>Let Bravo Create Buttons:</strong> AI auto-populates the full page based on the page's topic prompt.</li>
+                                <li>• <strong>Dynamic Prompt:</strong> Configure the AI prompt and row count for AI-generated (dynamic) rows on this page.</li>
                                 <li>• <strong>Mass Update Action:</strong> Bulk-set the after-selection action for all buttons from a chosen position onward.</li>
-                                <li>• <strong>Let Bravo Create Next Board:</strong> AI bulk-creates destination boards for buttons that don't have one yet.</li>
+                                <li>• <strong>Let Bravo Create Next Page:</strong> AI bulk-creates destination pages for buttons that don't have one yet.</li>
                             </ul>
                         </div>
                         <div class="bg-purple-50 border-l-4 border-purple-500 p-3 rounded">
-                            <p class="text-xs text-gray-700"><strong>Drag &amp; Drop:</strong> Drag any button to a different slot to rearrange the layout. Save Board afterward to keep the change.</p>
+                            <p class="text-xs text-gray-700"><strong>Drag &amp; Drop:</strong> Drag any button to a different slot to rearrange the layout. Save Page afterward to keep the change.</p>
                         </div>
                     `)}
 
-                    ${guideItem('fas fa-edit', 'text-blue-600', 'Board Settings — Button Editor', `
+                    ${guideItem('fas fa-edit', 'text-blue-600', 'Page Settings — Button Editor', `
                         <p><strong>Purpose:</strong> Click any grid slot to open the button editor panel and configure its properties.</p>
                         <div class="bg-blue-50 border-l-4 border-blue-500 p-3 rounded">
                             <p class="text-sm font-semibold text-blue-900 mb-1">Button Properties</p>
                             <ul class="text-xs text-gray-700 ml-4 space-y-1">
                                 <li>• <strong>Label Text:</strong> What appears on the button face in the Tap Interface.</li>
                                 <li>• <strong>Speech Text:</strong> What Bravo speaks aloud. Defaults to the label if left blank.</li>
-                                <li>• <strong>Action Type:</strong> <em>Announce</em> (speak only) or <em>Navigate</em> (open another board).</li>
-                                <li>• <strong>Target Board:</strong> For Navigate buttons — which board opens when tapped.</li>
-                                <li>• <strong>Temporary Navigation:</strong> After one selection on the target board, the user is automatically returned here.</li>
+                                <li>• <strong>Action Type:</strong> <em>Announce</em> (speak only) or <em>Navigate</em> (open another page).</li>
+                                <li>• <strong>Target Page:</strong> For Navigate buttons — which page opens when tapped.</li>
+                                <li>• <strong>Temporary Navigation:</strong> After one selection on the target page, the user is automatically returned here.</li>
                                 <li>• <strong>After Selection:</strong> What happens after this button is tapped (do nothing, clear sentence, use AI, etc.).</li>
                                 <li>• <strong>Image:</strong> Assign a symbol image or photo to the button.</li>
                                 <li>• <strong>Background / Text Color:</strong> Custom button styling.</li>
@@ -4451,67 +4473,67 @@
                             </ul>
                         </div>
                         <div class="bg-yellow-50 border-l-4 border-yellow-500 p-3 rounded">
-                            <p class="text-xs text-gray-700"><strong>Remember:</strong> Click <em>Save Board</em> in the toolbar after editing buttons — changes are not saved automatically.</p>
+                            <p class="text-xs text-gray-700"><strong>Remember:</strong> Click <em>Save Page</em> in the toolbar after editing buttons — changes are not saved automatically.</p>
                         </div>
                     `)}
 
                     ${guideItem('fas fa-sitemap', 'text-amber-600', 'Menu Settings', `
-                        <p><strong>Purpose:</strong> Manage how boards are organized in the Tap Interface navigation menu — the list of categories and boards the user can browse.</p>
+                        <p><strong>Purpose:</strong> Manage how pages are organized in the Tap Interface navigation menu — the list of categories and pages the user can browse.</p>
                         <div class="bg-amber-50 border-l-4 border-amber-500 p-3 rounded">
                             <p class="text-sm font-semibold text-amber-900 mb-1">What You Can Do</p>
                             <ul class="text-xs text-gray-700 ml-4 space-y-1">
-                                <li>• Add and remove boards from the navigation menu.</li>
+                                <li>• Add and remove pages from the navigation menu.</li>
                                 <li>• Reorder menu items by dragging them.</li>
-                                <li>• Set a board as the home/default board the user lands on.</li>
-                                <li>• View which boards are currently active in the menu.</li>
+                                <li>• Set a page as the home/default page the user lands on.</li>
+                                <li>• View which pages are currently active in the menu.</li>
                             </ul>
                         </div>
                         <div class="bg-gray-50 border-l-4 border-gray-400 p-3 rounded">
-                            <p class="text-xs text-gray-700"><strong>Tip:</strong> After importing boards via Migrate User Data, use Menu Settings to add them to the navigation so the user can find them.</p>
+                            <p class="text-xs text-gray-700"><strong>Tip:</strong> After importing pages via Migrate User Data, use Menu Settings to add them to the navigation so the user can find them.</p>
                         </div>
                     `)}
 
                     ${guideItem('fas fa-language', 'text-blue-600', 'Translate', `
-                        <p><strong>Purpose:</strong> Translate button labels and speech text across all buttons on a board into another language.</p>
+                        <p><strong>Purpose:</strong> Translate button labels and speech text across all buttons on a page into another language.</p>
                         <div class="bg-blue-50 border-l-4 border-blue-500 p-3 rounded">
                             <p class="text-sm font-semibold text-blue-900 mb-1">How it Works</p>
                             <ul class="text-xs text-gray-700 ml-4 space-y-1">
-                                <li>• Select a board and a target language.</li>
+                                <li>• Select a page and a target language.</li>
                                 <li>• All button labels and speech text are translated at once.</li>
                                 <li>• Review the translated results before saving.</li>
                             </ul>
                         </div>
                         <div class="bg-yellow-50 border-l-4 border-yellow-500 p-3 rounded">
-                            <p class="text-xs text-gray-700"><strong>Note:</strong> Translation creates a new version of the board — the original board is not modified unless you explicitly save the translated version back.</p>
+                            <p class="text-xs text-gray-700"><strong>Note:</strong> Translation creates a new version of the page — the original page is not modified unless you explicitly save the translated version back.</p>
                         </div>
                     `)}
 
                     ${guideItem('fas fa-images', 'text-violet-600', 'Reassign Images', `
-                        <p><strong>Purpose:</strong> Bulk-reassign symbol images across buttons on a board — useful after translation or when updating pictogram sets.</p>
+                        <p><strong>Purpose:</strong> Bulk-reassign symbol images across buttons on a page — useful after translation or when updating pictogram sets.</p>
                         <div class="bg-violet-50 border-l-4 border-violet-500 p-3 rounded">
                             <p class="text-sm font-semibold text-violet-900 mb-1">How it Works</p>
                             <ul class="text-xs text-gray-700 ml-4 space-y-1">
-                                <li>• Select a board to review its current image assignments.</li>
+                                <li>• Select a page to review its current image assignments.</li>
                                 <li>• Replace individual images or let Bravo suggest better matches.</li>
-                                <li>• Save when satisfied — changes update the board immediately.</li>
+                                <li>• Save when satisfied — changes update the page immediately.</li>
                             </ul>
                         </div>
                     `)}
 
                     ${guideItem('fas fa-file-import', 'text-green-600', 'Migrate User Data', `
-                        <p><strong>Purpose:</strong> Import boards and buttons from a TouchChat export file to recreate an existing AAC setup in Bravo.</p>
+                        <p><strong>Purpose:</strong> Import pages and buttons from a TouchChat export file to recreate an existing AAC setup in Bravo.</p>
                         <div class="bg-green-50 border-l-4 border-green-500 p-3 rounded">
                             <p class="text-sm font-semibold text-green-900 mb-1">Steps</p>
                             <ol class="text-xs text-gray-700 ml-4 space-y-1 list-decimal">
                                 <li>Click <em>Migrate User Data</em> in the left navigation.</li>
                                 <li>Upload your TouchChat <code>.ce</code> or <code>.ce.zip</code> file.</li>
-                                <li>Browse the parsed board list and select which boards to import.</li>
-                                <li>Choose <em>Full Cascade</em> to import an entire board tree at once, preserving navigation links.</li>
-                                <li>After import, go to <em>Menu Settings</em> to add the imported boards to the navigation menu.</li>
+                                <li>Browse the parsed page list and select which pages to import.</li>
+                                <li>Choose <em>Full Cascade</em> to import an entire page tree at once, preserving navigation links.</li>
+                                <li>After import, go to <em>Menu Settings</em> to add the imported pages to the navigation menu.</li>
                             </ol>
                         </div>
                         <div class="bg-amber-50 border-l-4 border-amber-500 p-3 rounded">
-                            <p class="text-xs text-gray-700"><strong>⚠️ Note:</strong> Temporary navigation, modifier variants, and board-link structure are all preserved during import. Button images are matched automatically where possible.</p>
+                            <p class="text-xs text-gray-700"><strong>⚠️ Note:</strong> Temporary navigation, modifier variants, and page-link structure are all preserved during import. Button images are matched automatically where possible.</p>
                         </div>
                     `)}
 
@@ -4526,7 +4548,7 @@
     <div id="aiTargetBoardModal" class="fixed inset-0 bg-gray-900 bg-opacity-60 overflow-y-auto h-full w-full hidden" style="z-index:5500;">
         <div class="relative top-10 mx-auto p-0 border w-11/12 max-w-2xl shadow-xl rounded-xl bg-white">
             <div class="flex justify-between items-center px-6 py-4 border-b bg-violet-600 rounded-t-xl">
-                <h3 class="text-lg font-bold text-white"><i class="fas fa-wand-magic-sparkles mr-2"></i>AI Generate Target Board</h3>
+                <h3 class="text-lg font-bold text-white"><i class="fas fa-wand-magic-sparkles mr-2"></i>AI Generate Target Page</h3>
                 <button id="closeAiTargetBoardModal" class="text-white hover:text-violet-200 text-xl"><i class="fas fa-times"></i></button>
             </div>
 
@@ -4579,7 +4601,7 @@
                         <label class="flex items-start gap-3 p-4 border-2 rounded-xl cursor-pointer hover:border-violet-400 transition-colors border-gray-200">
                             <input type="radio" name="atbAfterSelection" value="navigate_home" class="mt-0.5 accent-violet-600">
                             <div>
-                                <div class="font-semibold text-gray-800">Navigate to Home Board</div>
+                                <div class="font-semibold text-gray-800">Navigate to Home Page</div>
                                 <div class="text-xs text-gray-500 mt-0.5">After the option is spoken, return to the configured Home board.</div>
                             </div>
                         </label>
@@ -4682,7 +4704,7 @@
             // Require a button label
             const label = (document.getElementById('buttonText') || {}).value || '';
             if (!label.trim()) {
-                alert('Please enter a Button Label before generating a target board.');
+                alert('Please enter a Button Label before generating a target page.');
                 return;
             }
 
@@ -4724,7 +4746,7 @@
                 const r = parseInt(document.getElementById('atbOptionsPerRow').value, 10);
                 const after = document.querySelector('input[name="atbAfterSelection"]:checked')?.value || 'do_nothing';
                 const afterLabel = after === 'navigate_home'
-                    ? 'Navigate to Home Board'
+                    ? 'Navigate to Home Page'
                     : 'Do Nothing';
                 document.getElementById('atbSummaryOptions').textContent = n;
                 document.getElementById('atbSummaryPerRow').textContent = r;
@@ -4904,6 +4926,7 @@
                         btn.fitzgeraldColor = r.fitzgeraldColor;
                         const hex = FITZ_HEX[r.fitzgeraldColor];
                         if (hex) btn.background_color = hex;
+                        if (r.sentiment) btn.sentiment = r.sentiment;
                     }
                 });
                 currentBoardData.fitzgeraldColorCoding = true;
@@ -4955,6 +4978,7 @@
                             b.fitzgeraldColor = r.fitzgeraldColor;
                             const hex = FITZ_HEX[r.fitzgeraldColor];
                             if (hex) b.background_color = hex;
+                            if (r.sentiment) b.sentiment = r.sentiment;
                         }
                     });
                     // Save the board directly without touching currentBoardData
@@ -5093,6 +5117,7 @@
                 if (el('ts-enableSightWords'))  el('ts-enableSightWords').checked = s.enableSightWords !== false;
                 if (el('ts-sightWordGradeLevel')) el('ts-sightWordGradeLevel').value = s.sightWordGradeLevel || 'pre_k';
                 if (el('ts-disableTapPictograms')) el('ts-disableTapPictograms').checked = s.disableTapPictograms || false;
+                if (el('ts-showGridActionToolbar')) el('ts-showGridActionToolbar').checked = s.showGridActionToolbar || false;
                 const fitzEnabled = s.fitzgeraldColorCodingEnabled || false;
                 if (el('ts-fitzgeraldColorCodingEnabled')) el('ts-fitzgeraldColorCodingEnabled').checked = fitzEnabled;
                 if (el('ts-fitzUpdateRow')) el('ts-fitzUpdateRow').style.display = fitzEnabled ? '' : 'none';
@@ -5131,6 +5156,7 @@
                 const sightWordGradeLevel   = el('ts-sightWordGradeLevel')?.value || 'pre_k';
                 const disableTapPictograms        = el('ts-disableTapPictograms')?.checked || false;
                 const fitzgeraldColorCodingEnabled = el('ts-fitzgeraldColorCodingEnabled')?.checked || false;
+                const showGridActionToolbar       = el('ts-showGridActionToolbar')?.checked || false;
                 try {
                     saveBtn.disabled = true;
                     saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Saving…';
@@ -5138,7 +5164,7 @@
                     const resp = await fetch('/api/settings', {
                         method: 'POST',
                         headers: getAuthHeaders(),
-                        body: JSON.stringify({ gridColumns: newGridColumns, tapWordsRows: newTapWordsRows, tapDynamicRows: newTapDynamicRows, useHybridPages: newUseHybridPages, enableSightWords, sightWordGradeLevel, disableTapPictograms, actionButtonConfig, fitzgeraldColorCodingEnabled }),
+                        body: JSON.stringify({ gridColumns: newGridColumns, tapWordsRows: newTapWordsRows, tapDynamicRows: newTapDynamicRows, useHybridPages: newUseHybridPages, enableSightWords, sightWordGradeLevel, disableTapPictograms, actionButtonConfig, fitzgeraldColorCodingEnabled, showGridActionToolbar }),
                     });
                     if (resp.ok) {
                         // Update module-level grid variables
@@ -5193,64 +5219,76 @@
             });
         }
 
-        // Fitzgerald toggle — show/hide Update Colors row
+        // Show/hide Update Colors row when Fitzgerald toggle changes
         const fitzToggle = document.getElementById('ts-fitzgeraldColorCodingEnabled');
-        const fitzUpdateRow = document.getElementById('ts-fitzUpdateRow');
-        if (fitzToggle && fitzUpdateRow) {
+        if (fitzToggle) {
             fitzToggle.addEventListener('change', () => {
-                fitzUpdateRow.style.display = fitzToggle.checked ? '' : 'none';
+                const row = document.getElementById('ts-fitzUpdateRow');
+                if (row) row.style.display = fitzToggle.checked ? '' : 'none';
             });
         }
 
-        // Update Colors button — saves setting then starts background job and polls for completion
+        // Helper: start an apply-all job and poll until done
+        async function _startApplyAllJob(mode, btn, statusEl, labelText) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Analyzing…';
+            if (statusEl) { statusEl.style.color = '#6b7280'; statusEl.textContent = 'Starting…'; }
+            try {
+                const startResp = await fetch(`/api/fitzgerald/apply-all?mode=${mode}`, {
+                    method: 'POST', headers: getAuthHeaders(),
+                });
+                if (!startResp.ok) throw new Error(`HTTP ${startResp.status}`);
+                const { job_id } = await startResp.json();
+                if (statusEl) statusEl.textContent = 'Analyzing all pages — this may take a minute…';
+                const poll = async () => {
+                    const sr = await fetch(`/api/fitzgerald/apply-all/status/${job_id}`, { headers: getAuthHeaders() });
+                    if (!sr.ok) throw new Error(`Poll HTTP ${sr.status}`);
+                    const st = await sr.json();
+                    if (st.status === 'done') {
+                        if (statusEl) { statusEl.style.color = '#16a34a'; statusEl.textContent = 'Done.'; }
+                        btn.disabled = false;
+                        btn.textContent = labelText;
+                    } else if (st.status === 'error') {
+                        if (statusEl) { statusEl.style.color = '#dc2626'; statusEl.textContent = `Failed: ${st.detail || 'unknown error'}`; }
+                        btn.disabled = false;
+                        btn.textContent = labelText;
+                    } else {
+                        const done = st.boards_done || 0, total = st.boards_total || '?';
+                        if (statusEl) statusEl.textContent = `Analyzing… ${done} of ${total} pages done`;
+                        setTimeout(poll, 2000);
+                    }
+                };
+                setTimeout(poll, 1500);
+            } catch (err) {
+                if (statusEl) { statusEl.style.color = '#dc2626'; statusEl.textContent = 'Error starting analysis.'; }
+                btn.disabled = false;
+                btn.textContent = labelText;
+            }
+        }
+
+        // Update Colors button — saves fitzgeraldColorCodingEnabled: true then runs colors mode
         const fitzApplyBtn = document.getElementById('ts-fitzApplyAllBtn');
         const fitzApplyStatus = document.getElementById('ts-fitzApplyAllStatus');
         if (fitzApplyBtn) {
             fitzApplyBtn.addEventListener('click', async () => {
-                fitzApplyBtn.disabled = true;
-                fitzApplyBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Analyzing…';
-                if (fitzApplyStatus) {
-                    fitzApplyStatus.style.color = '#6b7280';
-                    fitzApplyStatus.textContent = 'Saving setting…';
-                }
+                // Save the fitzgeraldColorCodingEnabled setting first
                 try {
-                    // Save the fitzgeraldColorCodingEnabled setting first
                     await fetch('/api/settings', {
                         method: 'POST',
                         headers: getAuthHeaders(),
                         body: JSON.stringify({ fitzgeraldColorCodingEnabled: true }),
                     });
-                    if (fitzApplyStatus) fitzApplyStatus.textContent = 'Analyzing all buttons and menus — this may take a minute…';
-                    const startResp = await fetch('/api/fitzgerald/apply-all', {
-                        method: 'POST', headers: getAuthHeaders(),
-                    });
-                    if (!startResp.ok) throw new Error(`HTTP ${startResp.status}`);
-                    const { job_id } = await startResp.json();
-                    // Poll until done
-                    const poll = async () => {
-                        const sr = await fetch(`/api/fitzgerald/apply-all/status/${job_id}`, { headers: getAuthHeaders() });
-                        if (!sr.ok) throw new Error(`Poll HTTP ${sr.status}`);
-                        const st = await sr.json();
-                        if (st.status === 'done') {
-                            if (fitzApplyStatus) { fitzApplyStatus.style.color = '#16a34a'; fitzApplyStatus.textContent = 'Done.'; }
-                            fitzApplyBtn.disabled = false;
-                            fitzApplyBtn.innerHTML = 'Update Colors';
-                        } else if (st.status === 'error') {
-                            if (fitzApplyStatus) { fitzApplyStatus.style.color = '#dc2626'; fitzApplyStatus.textContent = `Failed: ${st.detail || 'unknown error'}`; }
-                            fitzApplyBtn.disabled = false;
-                            fitzApplyBtn.innerHTML = 'Update Colors';
-                        } else {
-                            const done = st.boards_done || 0, total = st.boards_total || '?';
-                            if (fitzApplyStatus) fitzApplyStatus.textContent = `Analyzing… ${done} of ${total} boards done`;
-                            setTimeout(poll, 2000);
-                        }
-                    };
-                    setTimeout(poll, 1500);
-                } catch (err) {
-                    if (fitzApplyStatus) { fitzApplyStatus.style.color = '#dc2626'; fitzApplyStatus.textContent = 'Error starting analysis.'; }
-                    fitzApplyBtn.disabled = false;
-                    fitzApplyBtn.innerHTML = 'Update Colors';
-                }
+                } catch (_) {}
+                _startApplyAllJob('colors', fitzApplyBtn, fitzApplyStatus, 'Update Colors');
+            });
+        }
+
+        // Update Sentiment button — always available, runs sentiment-only mode
+        const sentimentApplyBtn = document.getElementById('ts-sentimentApplyAllBtn');
+        const sentimentApplyStatus = document.getElementById('ts-sentimentApplyAllStatus');
+        if (sentimentApplyBtn) {
+            sentimentApplyBtn.addEventListener('click', () => {
+                _startApplyAllJob('sentiment', sentimentApplyBtn, sentimentApplyStatus, 'Update Sentiment');
             });
         }
 
