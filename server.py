@@ -9447,9 +9447,9 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
 
                 max_buttons = static_rows * grid_cols
 
-                # Step 1: Set dynamic_rows on every static board.
+                # Step 1: Set dynamic_rows on every static/location board.
                 for board in new_tap_config.get('boards', []):
-                    if isinstance(board, dict) and board.get('board_type') == 'static':
+                    if isinstance(board, dict) and board.get('board_type') in ('static', 'location'):
                         board['dynamic_rows'] = tap_dynamic_rows
 
                 # Step 2: Build a lookup of all existing boards by their effective pool key
@@ -9562,7 +9562,7 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
                 for board in new_tap_config.get('boards', []):
                     if not isinstance(board, dict):
                         continue
-                    if not (board.get('board_type') == 'static' and static_rows > 0 and not board.get('buttons') and CATEGORY_STATIC_POOLS):
+                    if not (board.get('board_type') in ('static', 'location') and static_rows > 0 and not board.get('buttons') and CATEGORY_STATIC_POOLS):
                         continue
                     bpk = _pool_key(str(board.get('prompt_category') or ''))
                     if bpk == 'jokes':
@@ -30678,7 +30678,39 @@ async def get_tap_boards_menu_config(
                 if isinstance(item.get('children'), list):
                     _repair_location_children(item['children'])
         _repair_location_children(boards_menu)
-        if menu_repaired:
+
+        # Repair pass: populate empty location boards from their scratch pool
+        # (handles No Location and other default location boards that have no buttons yet)
+        boards_pool_repaired = False
+        for board in boards:
+            if not isinstance(board, dict):
+                continue
+            if str(board.get('board_type') or '') != 'location':
+                continue
+            if board.get('buttons'):
+                continue  # already has buttons
+            bpk = _pool_key(str(board.get('prompt_category') or ''))
+            if not bpk:
+                bpk = _pool_key(str(board.get('label') or ''))
+            pool = CATEGORY_STATIC_POOLS.get(bpk, []) if CATEGORY_STATIC_POOLS else []
+            if not pool:
+                continue
+            settings = await load_settings_from_file(account_id, aac_user_id)
+            grid_cols = int(settings.get('gridColumns', 6) or 6)
+            tap_words_rows = int(settings.get('tapWordsRows', 4) or 4)
+            tap_dynamic_rows = int(settings.get('tapDynamicRows', 0) or 0)
+            static_rows = max(0, tap_words_rows - tap_dynamic_rows)
+            max_buttons = static_rows * grid_cols
+            board['dynamic_rows'] = tap_dynamic_rows
+            board['buttons'] = [
+                _make_pool_button_entry(idx, word, board['id'], idx >= max_buttons, grid_cols, 'do_nothing', pool_key=bpk)
+                for idx, word in enumerate(pool)
+            ]
+            boards_pool_repaired = True
+            logging.info(f"[locRepair] Populated {len(board['buttons'])} buttons for empty location board '{board.get('label')}'")
+
+        if menu_repaired or boards_pool_repaired:
+            config_data['boards'] = boards
             config_data['boards_menu'] = boards_menu
             await save_tap_nav_config(account_id, aac_user_id, config_data)
 
