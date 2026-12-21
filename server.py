@@ -5142,6 +5142,7 @@ class LLMRequest(BaseModel):
     page_name: Optional[str] = None      # Source page name from UI when available
     click_timestamp: Optional[str] = None  # UI click timestamp for correlation
     current_mood: Optional[str] = None   # Current user mood (sent by client to bust cache on mood change)
+    raw_prompt: bool = False             # When True, skip json_format_instructions injection — prompt is complete as-is
 
 # --- Vocabulary Level Helper Function ---
 def get_vocabulary_level_instruction(level: str) -> str:
@@ -5391,7 +5392,10 @@ Return ONLY valid JSON - no other text before or after the JSON array."""
         if not llm_user_language.lower().startswith("en")
         else ""
     )
-    final_user_query = f"{user_prompt_content}\n\n{ai_override_prompt_block}\n\n{json_format_instructions}{llm_language_suffix}"
+    if request_data.raw_prompt:
+        final_user_query = user_prompt_content
+    else:
+        final_user_query = f"{user_prompt_content}\n\n{ai_override_prompt_block}\n\n{json_format_instructions}{llm_language_suffix}"
 
     compose_body_hash = hashlib.sha1((request_data.compose_body or "").encode("utf-8")).hexdigest()[:10]
     prompt_hash = hashlib.sha1(user_prompt_content.encode("utf-8")).hexdigest()[:16]
@@ -27676,7 +27680,10 @@ def ensure_tap_boards_structure(
 
                 special_function = button_node.get('special_function')
                 has_static_options = bool(str(button_node.get('static_options') or '').strip())
-                if special_function:
+                explicit_board_type = str(button_node.get('board_type') or '').strip()
+                if explicit_board_type:
+                    board_type = explicit_board_type
+                elif special_function:
                     board_type = 'system'
                 elif has_static_options:
                     board_type = 'static'
@@ -27707,6 +27714,9 @@ def ensure_tap_boards_structure(
                     'max_rows': 7,
                     'buttons': _convert_children_to_board_buttons(button_node.get('children')),
                     'fitzgeraldColorCoding': False,
+                    'location_name': button_node.get('location_name') or None,
+                    'people_present': button_node.get('people_present') or None,
+                    'activity': button_node.get('activity') or None,
                 }
                 derived_boards.append(board)
 
@@ -30338,14 +30348,14 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
             "children": [
                 {
                     "text_color": "#000000",
-                    "special_function": "clear_location",
+                    "special_function": None,
                     "custom_audio_file": None,
                     "words_prompt": None,
                     "id": "no_location_btn",
                     "prompt_exclusions": None,
                     "speech_text": None,
-                    "prompt_category": "no_location",
-                    "llm_prompt": None,
+                    "prompt_category": "home",
+                    "llm_prompt": "Generate a list of general words and phrases the user might want to say. Include a mix of common needs, feelings, actions, and social phrases relevant to the user's current context.",
                     "static_options": None,
                     "label": "No Location",
                     "image_url": None,
@@ -30353,7 +30363,11 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
                     "hidden": False,
                     "children": [],
                     "prompt_topic": None,
-                    "background_color": "#FFFFFF"
+                    "background_color": "#FFFFFF",
+                    "board_type": "location",
+                    "location_name": "Unknown",
+                    "people_present": "None",
+                    "activity": "Idle"
                 }
             ],
             "prompt_topic": None,
@@ -30442,7 +30456,7 @@ async def get_tap_interface_config(
 
             if was_normalized or boards_changed or menu_changed:
                 await save_tap_nav_config(account_id, aac_user_id, config_data)
-        
+
         # DEBUG: Log words_prompt presence
         if config_data and 'buttons' in config_data:
             for b in config_data['buttons']:
@@ -31096,6 +31110,7 @@ async def activate_location_board(
         if not any([location, people, activity]):
             return JSONResponse(content={"success": True, "message": "No location fields to update"})
         current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT) or {}
+        from datetime import datetime as _dt_loc, timezone as _tz_loc
         updates = []
         if location:
             current_state["location"] = location
@@ -31106,7 +31121,6 @@ async def activate_location_board(
         if activity:
             current_state["activity"] = activity
             updates.append(f"Activity: \"{activity}\"")
-        from datetime import datetime as _dt_loc, timezone as _tz_loc
         current_state["saved_at"] = _dt_loc.now(_tz_loc.utc).isoformat()
         await save_firestore_document(account_id, aac_user_id, "info/current_state", current_state)
         await cache_manager.invalidate_cache(account_id, aac_user_id)
@@ -31118,26 +31132,6 @@ async def activate_location_board(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/tap-interface/location/clear")
-async def clear_location(
-    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
-):
-    """Clear the current location, people, and activity fields."""
-    account_id = current_ids["account_id"]
-    aac_user_id = current_ids["aac_user_id"]
-    try:
-        current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT) or {}
-        current_state["location"] = ""
-        current_state["people"] = ""
-        current_state["activity"] = ""
-        from datetime import datetime as _dt_cl, timezone as _tz_cl
-        current_state["saved_at"] = _dt_cl.now(_tz_cl.utc).isoformat()
-        await save_firestore_document(account_id, aac_user_id, "info/current_state", current_state)
-        await cache_manager.invalidate_cache(account_id, aac_user_id)
-        return JSONResponse(content={"success": True})
-    except Exception as e:
-        logging.error(f"Error clearing location: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/tap-interface/boards/{board_id}/assign-images")
@@ -32617,6 +32611,69 @@ async def regenerate_board(
         raise
     except Exception as e:
         logging.error(f"Error in regenerate_board: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/tap-interface/generate-page-buttons")
+async def generate_page_buttons(
+    request: Request,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """
+    Generate AAC button labels for a page using the Bravo Assist approach —
+    a direct LLM call with no user context injection, returning a mix of
+    single words, short phrases, and full sentences.
+    """
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+    body = await request.json()
+    topic = str(body.get("topic", "")).strip()
+    if not topic:
+        raise HTTPException(status_code=400, detail="topic is required")
+    examples = str(body.get("examples", "")).strip()
+    exclusions = str(body.get("exclusions", "")).strip()
+    count = max(5, min(100, int(body.get("count", 30))))
+
+    prompt = f"""Generate exactly {count} AAC button labels for a communication board about this topic.
+Topic: {topic}
+{f"Examples of the type of options to generate: {examples}" if examples else ""}
+{f"Do NOT include any of these: {exclusions}" if exclusions else ""}
+
+Include a MIX of all three types — spread them roughly evenly:
+1. SINGLE WORDS or short noun phrases (1-2 words): specific things, people, or objects related to this topic.
+   Examples for Disneyland: "Castle", "Mickey Mouse", "roller coaster", "parade", "churro", "fireworks"
+2. ACTION WORDS or short verb phrases (1-3 words): things to do or request.
+   Examples for Disneyland: "go on ride", "take photo", "eat", "wait", "buy souvenir"
+3. FULL PHRASES or sentences (3-6 words): conversational things the user would actually say.
+   Examples for Disneyland: "I want to go on a ride", "I'm hungry", "Let's watch the parade", "That was so fun!"
+
+Rules:
+- Natural to say aloud
+- Relevant to the specific topic above
+- No duplicates
+- Do NOT force first-person on single words or short nouns — just the concept (e.g. "churro", not "I want a churro")
+
+Respond with ONLY a JSON array of strings, e.g.: ["Castle", "go on ride", "I'm hungry", "Mickey Mouse", "That was amazing!"]"""
+
+    try:
+        raw = await _generate_gemini_content_with_fallback(
+            prompt_text=prompt,
+            generation_config={"temperature": 0.7, "max_output_tokens": 2048},
+            account_id=account_id,
+            aac_user_id=aac_user_id,
+        )
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            lines = cleaned.split("\n")
+            cleaned = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+        import re as _re_gpb
+        m = _re_gpb.search(r'\[.*\]', cleaned, _re_gpb.DOTALL)
+        labels = json.loads(m.group(0)) if m else []
+        if not isinstance(labels, list):
+            labels = []
+        return JSONResponse(content={"labels": labels[:count]})
+    except Exception as e:
+        logging.error(f"generate_page_buttons error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 

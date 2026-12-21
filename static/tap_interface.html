@@ -15739,13 +15739,7 @@ VARIETY RULES:
                 // Navigate to this board normally (shows generic dynamic options with no location context)
             }
             if (category.special_function === 'location_picker') {
-                // Let the standard children modal handle location pages
-                if (category.children && category.children.length > 0) {
-                    showCategoryModal(category, category.label);
-                    return;
-                }
-                // No location pages defined yet
-                announce('No location pages have been set up yet.', 'system', false);
+                await showLocationPicker();
                 return;
             }
             
