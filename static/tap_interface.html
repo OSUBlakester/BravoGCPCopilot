@@ -691,12 +691,12 @@
             align-items: center;
             justify-content: center;
             width: 50px;
-            min-height: 44px;
+            min-height: 38px;
             border-radius: 6px;
             border: none;
             cursor: pointer;
-            padding: 4px 2px;
-            gap: 2px;
+            padding: 3px 2px;
+            gap: 1px;
             transition: filter 0.15s, transform 0.1s;
         }
         .gat-btn:active { transform: scale(0.94); }
@@ -720,6 +720,7 @@
         .gat-btn-find    { background: linear-gradient(to bottom, #22d3ee, #0891b2); }
         .gat-btn-positive { background: linear-gradient(to bottom, #4ade80, #16a34a); }
         .gat-btn-negative { background: linear-gradient(to bottom, #f87171, #dc2626); }
+        .gat-btn-phrases  { background: linear-gradient(to bottom, #f9a8d4, #db2777); }
         .gat-btn[data-active="true"] {
             outline: 2px solid white;
             filter: brightness(1.1);
@@ -1923,6 +1924,12 @@
                 <button class="gat-btn gat-btn-negative" id="gat-negative-btn" title="Filter negative options" data-active="false">
                     <i class="fas fa-thumbs-down gat-icon"></i>
                     <span class="gat-btn-sub">-</span>
+                </button>
+                <div class="gat-divider"></div>
+                <!-- Phrases only filter -->
+                <button class="gat-btn gat-btn-phrases" id="gat-phrases-btn" title="Show phrases only" data-active="false">
+                    <i class="fas fa-comment-dots gat-icon"></i>
+                    <span class="gat-btn-sub">Phrases</span>
                 </button>
             </div>
         </div>
@@ -6338,6 +6345,7 @@
         let gatSortAZ = false;
         let gatFilterLetter = null; // null or 'A'-'Z'
         let gatSentimentFilter = null; // null, 'positive', or 'negative'
+        let gatPhrasesOnly = false;
 
         function applyGridActionToolbar(enabled) {
             const toolbar = document.getElementById('grid-action-toolbar');
@@ -6397,6 +6405,25 @@
             }
             if (negativeBtn) {
                 negativeBtn.addEventListener('click', () => gatToggleSentimentFilter('negative'));
+            }
+            const phrasesBtn = document.getElementById('gat-phrases-btn');
+            if (phrasesBtn) {
+                phrasesBtn.addEventListener('click', async () => {
+                    gatPhrasesOnly = !gatPhrasesOnly;
+                    phrasesBtn.dataset.active = String(gatPhrasesOnly);
+                    // Re-render with filtered button set from offset 0
+                    if (!currentCategory) return;
+                    currentStaticPageOffset = 0;
+                    const sourceButtons = currentCategory.board_word_options || [];
+                    const filteredButtons = gatPhrasesOnly
+                        ? sourceButtons.filter(b => b && (b.text || b.label || '').trim().includes(' '))
+                        : sourceButtons;
+                    const newOptions = await resolveHybridBoardButtons(filteredButtons, currentCategory, [], 0);
+                    currentWordOptions = newOptions.slice();
+                    renderFreestyleOptions(newOptions, true);
+                    setTimeout(() => loadImagesForWords(newOptions, true), 50);
+                    gatApplyDisplayTransforms();
+                });
             }
         }
 
@@ -15695,6 +15722,7 @@ VARIETY RULES:
             gatSortAZ = false;
             gatFilterLetter = null;
             gatSentimentFilter = null;
+            gatPhrasesOnly = false;
             gatUpdateFilterButton();
             const positiveEl = document.getElementById('gat-positive-btn');
             const negativeEl = document.getElementById('gat-negative-btn');
@@ -15702,6 +15730,8 @@ VARIETY RULES:
             if (negativeEl) negativeEl.dataset.active = 'false';
             const sortBtnEl = document.getElementById('gat-sort-btn');
             if (sortBtnEl) sortBtnEl.dataset.active = 'false';
+            const phrasesEl = document.getElementById('gat-phrases-btn');
+            if (phrasesEl) phrasesEl.dataset.active = 'false';
             if (event && event.target && !temporaryNavigationPending) {
                 clearTemporaryNavigationState('manual category selection');
             }
