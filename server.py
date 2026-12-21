@@ -5142,6 +5142,7 @@ class LLMRequest(BaseModel):
     page_name: Optional[str] = None      # Source page name from UI when available
     click_timestamp: Optional[str] = None  # UI click timestamp for correlation
     current_mood: Optional[str] = None   # Current user mood (sent by client to bust cache on mood change)
+    raw_prompt: bool = False             # When True, skip json_format_instructions injection — prompt is complete as-is
 
 # --- Vocabulary Level Helper Function ---
 def get_vocabulary_level_instruction(level: str) -> str:
@@ -5391,7 +5392,10 @@ Return ONLY valid JSON - no other text before or after the JSON array."""
         if not llm_user_language.lower().startswith("en")
         else ""
     )
-    final_user_query = f"{user_prompt_content}\n\n{ai_override_prompt_block}\n\n{json_format_instructions}{llm_language_suffix}"
+    if request_data.raw_prompt:
+        final_user_query = user_prompt_content
+    else:
+        final_user_query = f"{user_prompt_content}\n\n{ai_override_prompt_block}\n\n{json_format_instructions}{llm_language_suffix}"
 
     compose_body_hash = hashlib.sha1((request_data.compose_body or "").encode("utf-8")).hexdigest()[:10]
     prompt_hash = hashlib.sha1(user_prompt_content.encode("utf-8")).hexdigest()[:16]
@@ -9516,12 +9520,53 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
                 # Any word that matches a board in all_board_by_pool_key gets navigate;
                 # everything else gets do_nothing. This applies to ALL boards, not just
                 # Home/Actions — so e.g. Greetings "hello" navigates to nav_sub_hello.
+                # Populate jokes board from Firestore (before scratch_pools loop so it isn't overwritten)
+                for board in new_tap_config.get('boards', []):
+                    if not isinstance(board, dict):
+                        continue
+                    if _pool_key(str(board.get('prompt_category') or '')) != 'jokes':
+                        continue
+                    if board.get('buttons'):
+                        continue
+                    try:
+                        jokes_list = await jokes_db.get_all_jokes(include_disabled=False)
+                        joke_buttons = []
+                        for idx, joke in enumerate(jokes_list):
+                            summary = (joke.get('summary') or '').strip()
+                            text = (joke.get('text') or '').strip()
+                            if not summary or not text:
+                                continue
+                            joke_buttons.append({
+                                'id': f"joke_{idx}_{board['id']}",
+                                'label': summary,
+                                'speech_text': text,
+                                'button_type': 'static',
+                                'board_id': board['id'],
+                                'pool_index': idx,
+                                'row': (idx // grid_cols) if idx < max_buttons else None,
+                                'col': (idx % grid_cols) if idx < max_buttons else None,
+                                'hidden': False,
+                                'action_type': 'do_nothing',
+                                'after_selection': 'do_nothing',
+                                'background_color': '#FFFFFF',
+                                'text_color': '#000000',
+                                'image_url': None,
+                                'sentiment': 'positive',
+                            })
+                        if joke_buttons:
+                            board['buttons'] = joke_buttons
+                            logging.info(f"Populated jokes board with {len(joke_buttons)} jokes")
+                    except Exception as _je:
+                        logging.warning(f"Could not populate jokes board from Firestore: {_je}")
+
                 for board in new_tap_config.get('boards', []):
                     if not isinstance(board, dict):
                         continue
                     if not (board.get('board_type') == 'static' and static_rows > 0 and not board.get('buttons') and CATEGORY_STATIC_POOLS):
                         continue
                     bpk = _pool_key(str(board.get('prompt_category') or ''))
+                    if bpk == 'jokes':
+                        continue  # jokes board handled above from Firestore
                     if not CATEGORY_STATIC_POOLS.get(bpk):
                         bpk = _pool_key(str(board.get('label') or ''))
                     pool = CATEGORY_STATIC_POOLS.get(bpk, [])
@@ -20098,6 +20143,52 @@ async def get_contextual_jokes_endpoint(
         return JSONResponse(content={"success": False, "error": str(e)}, status_code=500)
 
 
+@app.get("/api/jokes/for-tap")
+async def get_jokes_for_tap(
+    limit: int = 40,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)] = None
+):
+    """Return jokes formatted as tap interface buttons: label=summary, speech_text=full joke text."""
+    try:
+        aac_user_id = current_ids.get("aac_user_id", "") if current_ids else ""
+        account_id = current_ids.get("account_id", "") if current_ids else ""
+
+        limit = max(1, min(84, int(limit)))
+
+        user_current = await load_firestore_document(
+            account_id=account_id,
+            aac_user_id=aac_user_id,
+            doc_subpath="info/current_state",
+            default_data=DEFAULT_USER_CURRENT.copy()
+        )
+
+        jokes = await jokes_db.get_contextual_jokes(
+            location=user_current.get("location", ""),
+            people=user_current.get("people", ""),
+            activity=user_current.get("activity", ""),
+            limit=limit
+        )
+
+        buttons = []
+        for joke in jokes:
+            summary = (joke.get("summary") or "").strip()
+            text = (joke.get("text") or "").strip()
+            if not summary or not text:
+                continue
+            buttons.append({
+                "id": joke.get("id", ""),
+                "label": summary,
+                "speech_text": text,
+                "button_type": "joke",
+                "image_url": None
+            })
+
+        return JSONResponse(content={"buttons": buttons, "count": len(buttons)})
+    except Exception as e:
+        logging.error(f"Error fetching jokes for tap: {e}", exc_info=True)
+        return JSONResponse(content={"buttons": [], "error": str(e)}, status_code=500)
+
+
 @app.post("/api/jokes/add")
 async def add_joke_endpoint(
     request: AddJokeRequest,
@@ -25607,8 +25698,56 @@ async def _assign_images_to_tap_config(
         default_action   = 'use_ai' if settings.get('useBravoBuild') else (str(settings.get('defaultButtonAction') or 'do_nothing').strip() or 'do_nothing')
 
         backfill_changed = False
+
+        # Populate the Jokes board from Firestore if it has no buttons yet
+        for board in (fresh_config.get('boards') or []):
+            if not isinstance(board, dict):
+                continue
+            bpk = _pool_key(str(board.get('prompt_category') or ''))
+            if bpk != 'jokes':
+                continue
+            existing_btns = [b for b in (board.get('buttons') or []) if isinstance(b, dict)]
+            if existing_btns:
+                continue  # already populated
+            try:
+                jokes = await jokes_db.get_all_jokes(include_disabled=False)
+                max_on_page = static_rows * grid_cols
+                joke_buttons = []
+                for idx, joke in enumerate(jokes):
+                    summary = (joke.get('summary') or '').strip()
+                    text = (joke.get('text') or '').strip()
+                    if not summary or not text:
+                        continue
+                    joke_buttons.append({
+                        'id': f"joke_{idx}_{board['id']}",
+                        'label': summary,
+                        'speech_text': text,
+                        'button_type': 'static',
+                        'board_id': board['id'],
+                        'pool_index': idx,
+                        'row': (idx // grid_cols) if idx < max_on_page else None,
+                        'col': (idx % grid_cols) if idx < max_on_page else None,
+                        'hidden': False,
+                        'action_type': 'do_nothing',
+                        'after_selection': 'do_nothing',
+                        'background_color': '#FFFFFF',
+                        'text_color': '#000000',
+                        'image_url': None,
+                        'sentiment': 'positive',
+                    })
+                if joke_buttons:
+                    board['buttons'] = joke_buttons
+                    board['board_type'] = 'static'
+                    backfill_changed = True
+                    logging.info(f"Populated jokes board with {len(joke_buttons)} jokes for {account_id}/{aac_user_id}")
+            except Exception as _je:
+                logging.warning(f"Could not populate jokes board: {_je}")
+
         for board in (fresh_config.get('boards') or []):
             if not isinstance(board, dict) or board.get('board_type') != 'static':
+                continue
+            # Jokes board is populated from Firestore above — skip scratch_pools backfill for it
+            if _pool_key(str(board.get('prompt_category') or '')) == 'jokes':
                 continue
             existing = board.get('buttons') or []
             pool_btns = [b for b in existing if isinstance(b, dict) and b.get('pool_index') is not None]
@@ -27541,7 +27680,10 @@ def ensure_tap_boards_structure(
 
                 special_function = button_node.get('special_function')
                 has_static_options = bool(str(button_node.get('static_options') or '').strip())
-                if special_function:
+                explicit_board_type = str(button_node.get('board_type') or '').strip()
+                if explicit_board_type:
+                    board_type = explicit_board_type
+                elif special_function:
                     board_type = 'system'
                 elif has_static_options:
                     board_type = 'static'
@@ -27572,6 +27714,9 @@ def ensure_tap_boards_structure(
                     'max_rows': 7,
                     'buttons': _convert_children_to_board_buttons(button_node.get('children')),
                     'fitzgeraldColorCoding': False,
+                    'location_name': button_node.get('location_name') or None,
+                    'people_present': button_node.get('people_present') or None,
+                    'activity': button_node.get('activity') or None,
                 }
                 derived_boards.append(board)
 
@@ -27606,6 +27751,7 @@ def ensure_tap_boards_structure(
             'custom_audio_file': button_node.get('custom_audio_file'),
             'background_color': button_node.get('background_color', '#FFFFFF'),
             'text_color': button_node.get('text_color', '#000000'),
+            'special_function': button_node.get('special_function'),
             'children': [],
         }
 
@@ -30167,6 +30313,25 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
         },
         {
             "text_color": "#000000",
+            "special_function": None,
+            "custom_audio_file": None,
+            "words_prompt": None,
+            "id": "jokes_btn",
+            "prompt_exclusions": None,
+            "speech_text": None,
+            "prompt_category": "jokes",
+            "llm_prompt": None,
+            "static_options": None,
+            "label": "Jokes",
+            "image_url": None,
+            "prompt_examples": None,
+            "hidden": False,
+            "children": [],
+            "prompt_topic": None,
+            "background_color": "#FFFFFF"
+        },
+        {
+            "text_color": "#000000",
             "special_function": "location_picker",
             "custom_audio_file": None,
             "words_prompt": None,
@@ -30180,7 +30345,31 @@ def create_default_tap_config(account_id: str, aac_user_id: str, use_hybrid_page
             "image_url": None,
             "prompt_examples": None,
             "hidden": False,
-            "children": [],
+            "children": [
+                {
+                    "text_color": "#000000",
+                    "special_function": None,
+                    "custom_audio_file": None,
+                    "words_prompt": None,
+                    "id": "no_location_btn",
+                    "prompt_exclusions": None,
+                    "speech_text": None,
+                    "prompt_category": "home",
+                    "llm_prompt": "Generate a list of general words and phrases the user might want to say. Include a mix of common needs, feelings, actions, and social phrases relevant to the user's current context.",
+                    "static_options": None,
+                    "label": "No Location",
+                    "image_url": None,
+                    "prompt_examples": None,
+                    "hidden": False,
+                    "children": [],
+                    "prompt_topic": None,
+                    "background_color": "#FFFFFF",
+                    "board_type": "location",
+                    "location_name": "Unknown",
+                    "people_present": "None",
+                    "activity": "Idle"
+                }
+            ],
             "prompt_topic": None,
             "background_color": "#FFFFFF"
         },
@@ -30267,7 +30456,7 @@ async def get_tap_interface_config(
 
             if was_normalized or boards_changed or menu_changed:
                 await save_tap_nav_config(account_id, aac_user_id, config_data)
-        
+
         # DEBUG: Log words_prompt presence
         if config_data and 'buttons' in config_data:
             for b in config_data['buttons']:
@@ -30921,6 +31110,7 @@ async def activate_location_board(
         if not any([location, people, activity]):
             return JSONResponse(content={"success": True, "message": "No location fields to update"})
         current_state = await load_firestore_document(account_id, aac_user_id, "info/current_state", DEFAULT_USER_CURRENT) or {}
+        from datetime import datetime as _dt_loc, timezone as _tz_loc
         updates = []
         if location:
             current_state["location"] = location
@@ -30931,7 +31121,6 @@ async def activate_location_board(
         if activity:
             current_state["activity"] = activity
             updates.append(f"Activity: \"{activity}\"")
-        from datetime import datetime as _dt_loc, timezone as _tz_loc
         current_state["saved_at"] = _dt_loc.now(_tz_loc.utc).isoformat()
         await save_firestore_document(account_id, aac_user_id, "info/current_state", current_state)
         await cache_manager.invalidate_cache(account_id, aac_user_id)
@@ -30941,6 +31130,8 @@ async def activate_location_board(
     except Exception as e:
         logging.error(f"Error activating location board {board_id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
 
 
 @app.post("/api/tap-interface/boards/{board_id}/assign-images")
@@ -32420,6 +32611,69 @@ async def regenerate_board(
         raise
     except Exception as e:
         logging.error(f"Error in regenerate_board: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/tap-interface/generate-page-buttons")
+async def generate_page_buttons(
+    request: Request,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """
+    Generate AAC button labels for a page using the Bravo Assist approach —
+    a direct LLM call with no user context injection, returning a mix of
+    single words, short phrases, and full sentences.
+    """
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+    body = await request.json()
+    topic = str(body.get("topic", "")).strip()
+    if not topic:
+        raise HTTPException(status_code=400, detail="topic is required")
+    examples = str(body.get("examples", "")).strip()
+    exclusions = str(body.get("exclusions", "")).strip()
+    count = max(5, min(100, int(body.get("count", 30))))
+
+    prompt = f"""Generate exactly {count} AAC button labels for a communication board about this topic.
+Topic: {topic}
+{f"Examples of the type of options to generate: {examples}" if examples else ""}
+{f"Do NOT include any of these: {exclusions}" if exclusions else ""}
+
+Include a MIX of all three types — spread them roughly evenly:
+1. SINGLE WORDS or short noun phrases (1-2 words): specific things, people, or objects related to this topic.
+   Examples for Disneyland: "Castle", "Mickey Mouse", "roller coaster", "parade", "churro", "fireworks"
+2. ACTION WORDS or short verb phrases (1-3 words): things to do or request.
+   Examples for Disneyland: "go on ride", "take photo", "eat", "wait", "buy souvenir"
+3. FULL PHRASES or sentences (3-6 words): conversational things the user would actually say.
+   Examples for Disneyland: "I want to go on a ride", "I'm hungry", "Let's watch the parade", "That was so fun!"
+
+Rules:
+- Natural to say aloud
+- Relevant to the specific topic above
+- No duplicates
+- Do NOT force first-person on single words or short nouns — just the concept (e.g. "churro", not "I want a churro")
+
+Respond with ONLY a JSON array of strings, e.g.: ["Castle", "go on ride", "I'm hungry", "Mickey Mouse", "That was amazing!"]"""
+
+    try:
+        raw = await _generate_gemini_content_with_fallback(
+            prompt_text=prompt,
+            generation_config={"temperature": 0.7, "max_output_tokens": 2048},
+            account_id=account_id,
+            aac_user_id=aac_user_id,
+        )
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            lines = cleaned.split("\n")
+            cleaned = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+        import re as _re_gpb
+        m = _re_gpb.search(r'\[.*\]', cleaned, _re_gpb.DOTALL)
+        labels = json.loads(m.group(0)) if m else []
+        if not isinstance(labels, list):
+            labels = []
+        return JSONResponse(content={"labels": labels[:count]})
+    except Exception as e:
+        logging.error(f"generate_page_buttons error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -37102,6 +37356,250 @@ async def fitzgerald_apply_all_status(job_id: str):
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
+
+
+@app.get("/api/tap-interface/check-new-defaults")
+async def check_new_defaults(
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """
+    Compare the user's current tap config against system defaults and return
+    any menu items / boards that exist in the defaults but not in the user's config.
+    """
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    user_config = await load_tap_nav_config(account_id, aac_user_id)
+    if not user_config:
+        return {"missing": []}
+
+    settings = await load_settings_from_file(account_id, aac_user_id)
+    use_hybrid = settings.get("useHybridPages", False)
+    default_config = create_default_tap_config(account_id, aac_user_id, use_hybrid_pages=use_hybrid)
+
+    def _norm_label(s: str) -> str:
+        return str(s or '').strip().lower()
+
+    # Collect labels already present in user's boards_menu tree (top-level and children)
+    existing_labels: set = set()
+    def _collect_labels(items):
+        for item in (items or []):
+            if isinstance(item, dict):
+                lbl = _norm_label(item.get('label') or '')
+                if lbl:
+                    existing_labels.add(lbl)
+                _collect_labels(item.get('children') or [])
+
+    _collect_labels(user_config.get('boards_menu') or [])
+    # Also check legacy buttons array
+    for btn in (user_config.get('buttons') or []):
+        if isinstance(btn, dict):
+            lbl = _norm_label(btn.get('label') or '')
+            if lbl:
+                existing_labels.add(lbl)
+
+    # Collect top-level defaults that are missing
+    missing = []
+    for btn in (default_config.get('buttons') or []):
+        if not isinstance(btn, dict):
+            continue
+        lbl = _norm_label(btn.get('label') or '')
+        if not lbl or btn.get('hidden'):
+            continue
+        if lbl not in existing_labels:
+            missing.append({
+                "id": btn.get('id'),
+                "label": btn.get('label'),
+                "prompt_category": btn.get('prompt_category'),
+                "description": f"New system page: {btn.get('label')}",
+            })
+
+    return {"missing": missing}
+
+
+class AddMissingDefaultsRequest(BaseModel):
+    item_ids: List[str]
+
+
+@app.post("/api/tap-interface/add-missing-defaults")
+async def add_missing_defaults(
+    request_data: AddMissingDefaultsRequest,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """
+    Add selected default menu items / pages to the user's existing tap config,
+    then kick off enrichment (Fitzgerald + images) in the background.
+    """
+    account_id = current_ids["account_id"]
+    aac_user_id = current_ids["aac_user_id"]
+
+    if not request_data.item_ids:
+        return {"added": 0}
+
+    settings = await load_settings_from_file(account_id, aac_user_id)
+    use_hybrid = settings.get("useHybridPages", False)
+    default_config = create_default_tap_config(account_id, aac_user_id, use_hybrid_pages=use_hybrid)
+    default_config, _ = normalize_compose_tap_config(default_config)
+    default_config, _ = ensure_tap_boards_structure(default_config, use_hybrid_pages=use_hybrid)
+
+    # Build lookups from default config
+    default_btn_by_id = {str(b.get('id') or ''): b for b in (default_config.get('buttons') or []) if isinstance(b, dict)}
+    default_board_by_btn_id: Dict[str, Dict] = {}
+    for board in (default_config.get('boards') or []):
+        if isinstance(board, dict) and str(board.get('source_button_id') or ''):
+            default_board_by_btn_id[str(board['source_button_id'])] = board
+    # Also match by prompt_category / label
+    default_board_by_pool: Dict[str, Dict] = {}
+    for board in (default_config.get('boards') or []):
+        if isinstance(board, dict):
+            pk = _pool_key(str(board.get('prompt_category') or board.get('label') or ''))
+            if pk:
+                default_board_by_pool[pk] = board
+
+    default_menu_by_btn_id: Dict[str, Dict] = {}
+    def _collect_default_menu(items):
+        for item in (items or []):
+            if isinstance(item, dict):
+                src = str(item.get('source_button_id') or '').strip()
+                if src:
+                    default_menu_by_btn_id[src] = item
+                _collect_default_menu(item.get('children') or [])
+    _collect_default_menu(default_config.get('boards_menu') or [])
+
+    user_config = await load_tap_nav_config(account_id, aac_user_id)
+    if not user_config:
+        return {"added": 0}
+
+    user_config, _ = normalize_compose_tap_config(user_config)
+    user_config, _ = ensure_tap_boards_structure(user_config, use_hybrid_pages=use_hybrid)
+
+    grid_cols = int(settings.get('gridColumns', 6) or 6)
+    tap_words_rows = int(settings.get('tapWordsRows', 4) or 4)
+    tap_dynamic_rows = int(settings.get('tapDynamicRows', 0) or 0)
+    static_rows = max(0, tap_words_rows - tap_dynamic_rows)
+    max_buttons = static_rows * grid_cols
+
+    added = 0
+    new_button_ids = []
+
+    for item_id in request_data.item_ids:
+        item_id = str(item_id)
+        default_btn = default_btn_by_id.get(item_id)
+        if not default_btn:
+            continue
+
+        # --- 1. Create and add the board ---
+        default_board = default_board_by_btn_id.get(item_id)
+        if not default_board:
+            # Fallback: match by pool key from button's prompt_category/label
+            pk = _pool_key(str(default_btn.get('prompt_category') or default_btn.get('label') or ''))
+            default_board = default_board_by_pool.get(pk)
+
+        new_board_id = None
+        if default_board:
+            new_board = dict(default_board)
+            new_board['buttons'] = []  # will be populated below
+            new_board['dynamic_rows'] = tap_dynamic_rows  # carry user's current setting
+            new_board['board_type'] = 'static'  # static boards support dynamic rows via dynamic_rows field
+            # Carry words_prompt from the default button (e.g. Help board has a custom words prompt)
+            if not new_board.get('words_prompt') and default_btn.get('words_prompt'):
+                new_board['words_prompt'] = default_btn['words_prompt']
+            user_config.setdefault('boards', []).append(new_board)
+            new_board_id = new_board.get('id')
+
+            # Populate board buttons
+            bpk = _pool_key(str(new_board.get('prompt_category') or ''))
+            if bpk == 'jokes':
+                try:
+                    jokes_list = await jokes_db.get_all_jokes(include_disabled=False)
+                    joke_buttons = []
+                    for idx, joke in enumerate(jokes_list):
+                        summary = (joke.get('summary') or '').strip()
+                        text = (joke.get('text') or '').strip()
+                        if not summary or not text:
+                            continue
+                        joke_buttons.append({
+                            'id': f"joke_{idx}_{new_board_id}",
+                            'label': summary,
+                            'speech_text': text,
+                            'button_type': 'static',
+                            'board_id': new_board_id,
+                            'pool_index': idx,
+                            'row': (idx // grid_cols) if idx < max_buttons else None,
+                            'col': (idx % grid_cols) if idx < max_buttons else None,
+                            'hidden': False,
+                            'action_type': 'do_nothing',
+                            'after_selection': 'do_nothing',
+                            'background_color': '#FFFFFF',
+                            'text_color': '#000000',
+                            'image_url': None,
+                            'sentiment': 'positive',
+                        })
+                    new_board['buttons'] = joke_buttons
+                except Exception as _je:
+                    logging.warning(f"Could not populate jokes board in add_missing_defaults: {_je}")
+            else:
+                pool = CATEGORY_STATIC_POOLS.get(bpk) or CATEGORY_STATIC_POOLS.get(_pool_key(str(new_board.get('label') or '')), [])
+                if pool:
+                    buttons = []
+                    for idx, word in enumerate(pool):
+                        btn = _make_pool_button_entry(idx, word, new_board_id, idx >= max_buttons, grid_cols, 'do_nothing', pool_key=bpk)
+                        buttons.append(btn)
+                    new_board['buttons'] = buttons
+
+        # --- 2. Add the menu entry ---
+        default_menu_item = default_menu_by_btn_id.get(item_id)
+        if default_menu_item:
+            new_menu_item = dict(default_menu_item)
+            if new_board_id:
+                new_menu_item['board_id'] = new_board_id
+            new_menu_item['children'] = []  # children added separately if needed
+            user_config.setdefault('boards_menu', []).append(new_menu_item)
+        elif default_btn:
+            # Build a minimal menu entry from the button definition
+            slug = _sanitize_board_slug(item_id or default_btn.get('label') or 'button')
+            new_menu_item = {
+                'id': f"menu_{slug}",
+                'label': default_btn.get('label', ''),
+                'board_id': new_board_id,
+                'source': 'legacy_category',
+                'source_button_id': item_id,
+                'sort_order': len(user_config.get('boards_menu', [])),
+                'hidden': bool(default_btn.get('hidden', False)),
+                'image_url': default_btn.get('image_url'),
+                'speech_text': default_btn.get('speech_text'),
+                'background_color': default_btn.get('background_color', '#FFFFFF'),
+                'text_color': default_btn.get('text_color', '#000000'),
+                'special_function': default_btn.get('special_function'),
+                'children': [],
+            }
+            user_config.setdefault('boards_menu', []).append(new_menu_item)
+
+        # --- 3. Also append to legacy buttons for consistency ---
+        user_config.setdefault('buttons', []).append(dict(default_btn))
+
+        new_button_ids.append(item_id)
+        added += 1
+
+    if added == 0:
+        return {"added": 0}
+
+    # Rebuild legacy buttons from updated boards_menu for consistency
+    user_config['buttons'] = compose_legacy_buttons_from_boards_menu(user_config)
+    user_config['boards_schema_version'] = 1
+
+    await save_tap_nav_config(account_id, aac_user_id, user_config)
+
+    # Background enrichment: images + Fitzgerald + sentiment
+    async def _enrich():
+        try:
+            await _assign_images_to_tap_config(account_id, aac_user_id)
+        except Exception as _ee:
+            logging.warning(f"add_missing_defaults background enrichment error: {_ee}")
+
+    asyncio.create_task(_enrich())
+
+    return {"added": added, "item_ids": new_button_ids}
 
 
 class SentimentClassifyRequest(BaseModel):

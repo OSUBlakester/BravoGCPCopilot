@@ -282,6 +282,27 @@
                     </div>
                 </div>
 
+                <div class="sgroup">
+                    <div class="sgroup-header"><i class="fas fa-cloud-download-alt"></i> System Updates</div>
+                    <div class="srow">
+                        <div class="srow-meta">
+                            <span class="srow-label">Check for New Pages &amp; Menus</span>
+                            <span class="srow-desc">Compare this profile's pages and menus against the latest system defaults and add any that are missing</span>
+                        </div>
+                        <div class="srow-ctrl">
+                            <button id="ts-checkNewDefaultsBtn" type="button" class="px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 text-sm font-medium">Check for Updates</button>
+                        </div>
+                    </div>
+                    <!-- Results panel (hidden until check runs) -->
+                    <div id="ts-newDefaultsPanel" class="hidden" style="margin-top:0.75rem; padding:0.75rem 1rem; border:1px solid #e5e7eb; border-radius:6px; background:#fafafa;">
+                        <div id="ts-newDefaultsList"></div>
+                        <div id="ts-newDefaultsActions" class="hidden" style="margin-top:0.75rem; display:flex; gap:0.5rem; align-items:center;">
+                            <button id="ts-addSelectedDefaultsBtn" type="button" class="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 text-sm font-medium">Add Selected</button>
+                            <span id="ts-addDefaultsStatus" style="font-size:0.8rem;color:#6b7280;"></span>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="ts-save-bar">
                     <button id="ts-save-btn" class="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 font-semibold">
                         <i class="fas fa-save mr-2"></i>Save Settings
@@ -327,6 +348,32 @@
                     <button type="button" id="setAsHomeBoardBtn" class="px-3 py-2 text-sm bg-amber-500 text-white rounded-md hover:bg-amber-600 whitespace-nowrap">
                         <i class="fas fa-home mr-1"></i>Set as Home Board
                     </button>
+                </div>
+                <!-- Location settings — shown only for location-type boards -->
+                <div id="locationSettingsSection" class="hidden border border-blue-200 rounded-md p-3 bg-blue-50">
+                    <p class="text-xs font-semibold text-blue-700 mb-2 uppercase tracking-wide"><i class="fas fa-map-marker-alt mr-1"></i>Location Settings</p>
+                    <div class="grid grid-cols-1 gap-2">
+                        <div>
+                            <label for="locLocationName" class="block text-sm font-medium text-gray-700">Location</label>
+                            <input type="text" id="locLocationName" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g., home, school, park">
+                        </div>
+                        <div>
+                            <label for="locPeoplePresent" class="block text-sm font-medium text-gray-700">People Present</label>
+                            <input type="text" id="locPeoplePresent" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g., Mom, teacher, friends">
+                        </div>
+                        <div>
+                            <label for="locActivity" class="block text-sm font-medium text-gray-700">Activity</label>
+                            <input type="text" id="locActivity" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g., doing homework, playing outside">
+                        </div>
+                        <div>
+                            <label for="locExclusions" class="block text-sm font-medium text-gray-700">Exclusions</label>
+                            <input type="text" id="locExclusions" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="Words or topics to exclude">
+                        </div>
+                        <div>
+                            <label for="locMaxOptions" class="block text-sm font-medium text-gray-700">Max Options</label>
+                            <input type="number" id="locMaxOptions" class="mt-1 block w-32 px-3 py-2 border border-gray-300 rounded-md text-sm" min="10" max="100" placeholder="30">
+                        </div>
+                    </div>
                 </div>
             </div>
         </form>
@@ -1679,7 +1726,6 @@
             const spacerEl = document.getElementById('cbwDupNameWarnSpacer');
             const duplicate = allBoards.find(b => b.label.trim().toLowerCase() === name.toLowerCase());
             if (duplicate && warnEl.classList.contains('hidden')) {
-                // First click: show warning, require second click to proceed anyway
                 warnEl.classList.remove('hidden');
                 spacerEl.classList.add('hidden');
                 return;
@@ -1693,6 +1739,7 @@
                 return;
             }
             _cbwUseAi = document.getElementById('cbwAiYes').checked;
+            console.log('[CBW] Step1Next: pageType=', pageType, 'useAi=', _cbwUseAi);
             if (_cbwUseAi) {
                 _cbwStep = 2;
                 _cbwUpdateStepUI();
@@ -1704,6 +1751,7 @@
 
         async function _cbwGenerate() {
             const topic = document.getElementById('cbwAiTopic').value.trim();
+            console.log('[CBW] _cbwGenerate called, topic=', topic);
             if (!topic) { document.getElementById('cbwAiTopic').focus(); showNotification('Enter a topic first', 'error'); return; }
             const btn = document.getElementById('cbwStep2GenerateBtn');
             btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating…';
@@ -1714,12 +1762,14 @@
                     exclusions: document.getElementById('cbwAiExclusions').value.trim(),
                     count: document.getElementById('cbwAiCount').value,
                 });
+                console.log('[CBW] after previewAIBulkOptions, options count=', aiBulkPreviewOptions.length);
                 if (!aiBulkPreviewOptions.length) { showNotification('No options returned — try a different topic', 'error'); return; }
                 _cbwEditableOptions = aiBulkPreviewOptions.map(o => ({...o}));
                 _cbwStep = 3;
                 _cbwUpdateStepUI();
                 _cbwRenderOptionsList();
             } catch (e) {
+                console.error('[CBW] generation error:', e);
                 showNotification('Generation failed: ' + e.message, 'error');
             } finally {
                 btn.disabled = false; btn.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i> Generate Options';
@@ -2061,21 +2111,21 @@
             const btn = document.getElementById('locGenerateBtn');
             btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating…';
             try {
-                let prompt = `Generate UP TO ${maxOptions} UNIQUE AAC word and phrase options for someone who is at: ${location}.`;
-                if (people) prompt += ` People present: ${people}.`;
-                if (activity) prompt += ` Activity: ${activity}.`;
-                prompt += ` Focus on vocabulary, requests, comments, and phrases that would be useful in this specific context. Each option should be short (1-4 words).`;
-                if (exclusions) prompt += ` Do NOT include: ${exclusions}.`;
-                prompt += `\n\nREQUIREMENTS:\n1. Each option must be unique\n2. Return as JSON array of objects with keys: "option" (the label text), "plural" (plural form if noun, else null), "past_tense" (past tense if verb, else null)\n3. Return ONLY the JSON array.`;
+                // Build topic string with location context — same format as Bravo Assist
+                let topicParts = [location];
+                if (people) topicParts.push(`with ${people}`);
+                if (activity) topicParts.push(`doing ${activity}`);
+                const topic = topicParts.join(', ');
 
-                const response = await fetch('/llm', {
+                const response = await fetch('/api/tap-interface/generate-page-buttons', {
                     method: 'POST',
                     headers: getAuthHeaders(),
-                    body: JSON.stringify({ count: maxOptions, prompt, response_format: 'json' }),
+                    body: JSON.stringify({ topic, exclusions, count: maxOptions }),
                 });
                 if (!response.ok) throw new Error(await response.text() || `HTTP ${response.status}`);
                 const data = await response.json();
-                _locEditableOptions = normalizeAIBulkGeneratedOptions(data, maxOptions);
+                const rawLabels = data.labels || [];
+                _locEditableOptions = normalizeAIBulkGeneratedOptions(rawLabels, maxOptions);
                 if (!_locEditableOptions.length) { showNotification('No options returned — try again', 'error'); return; }
                 document.getElementById('locStep1').classList.add('hidden');
                 document.getElementById('locStep2').classList.remove('hidden');
@@ -2276,6 +2326,21 @@
         function bindBoardToForm() {
             if (!currentBoardData) return;
             document.getElementById('boardLabel').value = currentBoardData.label || '';
+
+            // Show/hide and populate location settings for location-type boards
+            const isLocation = String(currentBoardData.board_type || '').toLowerCase() === 'location';
+            const locSection = document.getElementById('locationSettingsSection');
+            if (locSection) {
+                locSection.classList.toggle('hidden', !isLocation);
+                if (isLocation) {
+                    document.getElementById('locLocationName').value = currentBoardData.location_name || '';
+                    document.getElementById('locPeoplePresent').value = currentBoardData.people_present || '';
+                    document.getElementById('locActivity').value = currentBoardData.activity || '';
+                    document.getElementById('locExclusions').value = currentBoardData.location_exclusions || '';
+                    document.getElementById('locMaxOptions').value = currentBoardData.max_location_options || '';
+                }
+            }
+
             const fitzToggle = document.getElementById('fitzgeraldColorCoding');
             const fitzRow = document.getElementById('fitzgeraldAnalyzeRow');
             if (fitzToggle) {
@@ -3180,25 +3245,20 @@
             const exclusions = overrides.exclusions ?? document.getElementById('aiBulkExclusions').value.trim();
             const countVal = overrides.count ?? document.getElementById('aiBulkCount')?.value ?? '30';
             const maxPool = Math.min(50, Math.max(5, parseInt(countVal, 10) || 30));
-            const prompt = `Generate AAC word and phrase options for a board about: ${topic}. Include common words, actions, objects, and short phrases that are relevant to this topic and useful for AAC communication. Options should be short (1-3 words).`;
-
             try {
-                let enhancedPrompt = `Generate UP TO ${maxPool} UNIQUE board button labels for AAC communication: ${prompt}\n`;
-                if (examples) enhancedPrompt += `Examples of the type of options to generate: ${examples}\n`;
-                if (exclusions) enhancedPrompt += `Do NOT include any of these: ${exclusions}\n`;
-                enhancedPrompt += `\nREQUIREMENTS:\n1. Generate as many distinct, practical options as possible (up to ${maxPool})\n2. Each option should be unique - NO duplicates at all\n3. Each option under 5 words when possible, but prioritize clarity\n4. Use the BASE form of each word only — do NOT include both a word and its variant (e.g. include "eat" OR "ate" but NOT both; include "apple" OR "apples" but NOT both)\n5. Return as JSON array of objects with these keys:\n   - "option": the base-form label text\n   - "plural": plural form if it is a NOUN (e.g. "apple"->"apples"), otherwise null\n   - "past_tense": past tense if it is an ACTION VERB (e.g. "eat"->"ate", "run"->"ran"), otherwise null\n6. Set both "plural" and "past_tense" to null if neither applies (e.g. adjectives, prepositions)\n\nReturn ONLY the JSON array - nothing else.`;
-                const response = await fetch('/llm', {
+                const response = await fetch('/api/tap-interface/generate-page-buttons', {
                     method: 'POST',
                     headers: getAuthHeaders(),
-                    body: JSON.stringify({ count: maxPool, prompt: enhancedPrompt, response_format: 'json' }),
+                    body: JSON.stringify({ topic, examples, exclusions, count: maxPool }),
                 });
                 if (!response.ok) {
                     const errText = await response.text();
                     throw new Error(errText || `HTTP ${response.status}`);
                 }
                 const data = await response.json();
-                console.log('Raw LLM response:', data, 'Type:', typeof data, 'Is Array:', Array.isArray(data));
-                aiBulkPreviewOptions = normalizeAIBulkGeneratedOptions(data, maxPool);
+                const rawLabels = data.labels || [];
+                console.log('Page button generation response:', rawLabels.length, 'labels');
+                aiBulkPreviewOptions = normalizeAIBulkGeneratedOptions(rawLabels, maxPool);
                 console.log('Normalized options:', aiBulkPreviewOptions, 'Count:', aiBulkPreviewOptions.length);
                 if (!aiBulkPreviewOptions.length) {
                     showNotification('No preview options returned', 'error');
@@ -3523,6 +3583,7 @@
                 buttons = buttons.filter(btn => Number(btn.row) < staticRowsCount);
             }
             console.log('[saveBoard] boardType:', boardType, 'staticRowsCount:', staticRowsCount, 'total buttons in memory:', (currentBoardData.buttons||[]).length, 'buttons to send:', buttons.length, 'pool buttons:', buttons.filter(b=>b.pool_index!=null).length);
+            const isLocationBoard = boardType === 'location';
             const payload = {
                 label: document.getElementById('boardLabel').value.trim() || 'Untitled Board',
                 board_type: boardType,
@@ -3540,9 +3601,14 @@
                 buttons: buttons,
                 set_as_home: false,
                 created_during_migration: (currentBoardData.created_during_migration && buttons.length === 0) ? true : false,
-                dynamic_rows: boardType === 'static' ? (currentBoardData.dynamic_rows !== undefined ? currentBoardData.dynamic_rows : null) : null,
+                dynamic_rows: (boardType === 'static' || boardType === 'location') ? (currentBoardData.dynamic_rows !== undefined ? currentBoardData.dynamic_rows : null) : null,
                 is_customized: true,
                 fitzgeraldColorCoding: !!(document.getElementById('fitzgeraldColorCoding')?.checked),
+                location_name: isLocationBoard ? (document.getElementById('locLocationName')?.value.trim() || null) : null,
+                people_present: isLocationBoard ? (document.getElementById('locPeoplePresent')?.value.trim() || null) : null,
+                activity: isLocationBoard ? (document.getElementById('locActivity')?.value.trim() || null) : null,
+                location_exclusions: isLocationBoard ? (document.getElementById('locExclusions')?.value.trim() || null) : null,
+                max_location_options: isLocationBoard ? (parseInt(document.getElementById('locMaxOptions')?.value) || null) : null,
             };
             try {
                 let response;
@@ -5291,6 +5357,93 @@
                 _startApplyAllJob('sentiment', sentimentApplyBtn, sentimentApplyStatus, 'Update Sentiment');
             });
         }
+
+        // ── Check for New Pages & Menus ──────────────────────────────────────────
+        (function wireCheckNewDefaults() {
+            const checkBtn = document.getElementById('ts-checkNewDefaultsBtn');
+            const panel    = document.getElementById('ts-newDefaultsPanel');
+            const listEl   = document.getElementById('ts-newDefaultsList');
+            const actionsEl = document.getElementById('ts-newDefaultsActions');
+            const addBtn   = document.getElementById('ts-addSelectedDefaultsBtn');
+            const addStatus = document.getElementById('ts-addDefaultsStatus');
+
+            if (!checkBtn) return;
+
+            checkBtn.addEventListener('click', async () => {
+                checkBtn.disabled = true;
+                checkBtn.textContent = 'Checking…';
+                panel.classList.add('hidden');
+                listEl.innerHTML = '';
+                actionsEl.classList.add('hidden');
+
+                try {
+                    const resp = await fetch('/api/tap-interface/check-new-defaults', { headers: getAuthHeaders() });
+                    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                    const data = await resp.json();
+                    const missing = data.missing || [];
+                    panel.classList.remove('hidden');
+
+                    if (missing.length === 0) {
+                        listEl.innerHTML = '<p style="color:#374151;font-size:0.9rem;">✅ This profile is up to date — no new system pages or menus found.</p>';
+                    } else {
+                        listEl.innerHTML = `<p style="font-size:0.85rem;color:#374151;margin-bottom:0.5rem;font-weight:600;">${missing.length} new item${missing.length === 1 ? '' : 's'} available:</p>`;
+                        missing.forEach(item => {
+                            const row = document.createElement('label');
+                            row.style.cssText = 'display:flex;align-items:center;gap:0.5rem;padding:0.35rem 0;font-size:0.875rem;color:#111827;cursor:pointer;';
+                            const cb = document.createElement('input');
+                            cb.type = 'checkbox';
+                            cb.value = item.id;
+                            cb.checked = true;
+                            cb.style.width = '16px';
+                            cb.style.height = '16px';
+                            row.appendChild(cb);
+                            row.appendChild(document.createTextNode(item.label));
+                            listEl.appendChild(row);
+                        });
+                        actionsEl.style.display = 'flex';
+                        actionsEl.classList.remove('hidden');
+                        addStatus.textContent = '';
+                    }
+                } catch (err) {
+                    panel.classList.remove('hidden');
+                    listEl.innerHTML = `<p style="color:#dc2626;font-size:0.875rem;">Error checking for updates: ${err.message}</p>`;
+                } finally {
+                    checkBtn.disabled = false;
+                    checkBtn.textContent = 'Check for Updates';
+                }
+            });
+
+            addBtn && addBtn.addEventListener('click', async () => {
+                const checked = [...listEl.querySelectorAll('input[type=checkbox]:checked')].map(cb => cb.value);
+                if (!checked.length) {
+                    addStatus.textContent = 'Select at least one item.';
+                    return;
+                }
+                addBtn.disabled = true;
+                addStatus.textContent = 'Adding…';
+                try {
+                    const addResp = await fetch('/api/tap-interface/add-missing-defaults', {
+                        method: 'POST',
+                        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ item_ids: checked }),
+                    });
+                    if (!addResp.ok) throw new Error(`HTTP ${addResp.status}`);
+                    const result = await addResp.json();
+                    addStatus.textContent = `✅ Added ${result.added} item${result.added === 1 ? '' : 's'}. Colors & images are being assigned in the background.`;
+                    // Hide the check boxes for items that were just added
+                    listEl.querySelectorAll('input[type=checkbox]:checked').forEach(cb => {
+                        cb.closest('label').remove();
+                    });
+                    if (!listEl.querySelector('input[type=checkbox]')) {
+                        actionsEl.classList.add('hidden');
+                    }
+                } catch (err) {
+                    addStatus.textContent = `Error: ${err.message}`;
+                } finally {
+                    addBtn.disabled = false;
+                }
+            });
+        })();
 
         function showTsSaveStatus(msg, color) {
             if (!saveStatus) return;
