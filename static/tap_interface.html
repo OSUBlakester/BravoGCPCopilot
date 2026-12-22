@@ -718,6 +718,10 @@
         .gat-btn-sort    { background: linear-gradient(to bottom, #a78bfa, #8b5cf6); }
         .gat-btn-filter  { background: linear-gradient(to bottom, #34d399, #059669); }
         .gat-btn-find    { background: linear-gradient(to bottom, #22d3ee, #0891b2); }
+        .gat-btn-preview  { background: linear-gradient(to bottom, #d1d5db, #9ca3af); color: #374151; }
+        .gat-btn-preview .gat-icon, .gat-btn-preview .gat-btn-sub { color: #374151; }
+        .gat-btn-preview[data-active="true"] { background: linear-gradient(to bottom, #22d3ee, #0891b2); color: white; }
+        .gat-btn-preview[data-active="true"] .gat-icon, .gat-btn-preview[data-active="true"] .gat-btn-sub { color: white; }
         .gat-btn-positive { background: linear-gradient(to bottom, #d1d5db, #9ca3af); color: #374151; }
         .gat-btn-positive .gat-icon, .gat-btn-positive .gat-btn-sub { color: #374151; }
         .gat-btn-positive[data-active="true"] { background: linear-gradient(to bottom, #4ade80, #16a34a); color: white; }
@@ -1828,12 +1832,6 @@
                         </div>
                         <div class="control-btn-label">Clear Text</div>
                     </button>
-                    <button id="preview-toggle-btn" class="control-btn preview-btn" title="Preview options before selecting" aria-label="Preview options before selecting" aria-pressed="false">
-                        <div class="control-btn-icon">
-                            <i class="fas fa-ear-listen"></i>
-                        </div>
-                        <div class="control-btn-label">Preview</div>
-                    </button>
                     <button id="past-tense-toggle-btn" class="control-btn variant-toggle-btn" title="Toggle past tense" aria-label="Toggle past tense" aria-pressed="false">
                         <div class="control-btn-icon" style="font-size:1.1rem; font-weight:700; font-family:monospace; letter-spacing:-0.05em;">-d</div>
                         <div class="control-btn-label">Past</div>
@@ -1897,6 +1895,12 @@
 
             <!-- Grid Action Toolbar (right side) -->
             <div id="grid-action-toolbar" class="grid-action-toolbar" style="display:none;">
+                <!-- Audio Preview -->
+                <button id="preview-toggle-btn" class="gat-btn gat-btn-preview" title="Preview options before selecting" aria-label="Preview options before selecting" aria-pressed="false" data-active="false">
+                    <i class="fas fa-ear-listen gat-icon"></i>
+                    <span class="gat-btn-sub">Preview</span>
+                </button>
+                <div class="gat-divider"></div>
                 <!-- Past Tense -->
                 <button class="gat-btn gat-btn-past" id="gat-past-btn" title="Toggle past tense" data-active="false">
                     <span class="gat-btn-label">-d</span>
@@ -4500,6 +4504,7 @@
         function syncPreviewToggleVisualState() {
             if (!previewToggleBtn) return;
             previewToggleBtn.classList.toggle('preview-toggle-active', previewModeEnabled);
+            previewToggleBtn.dataset.active = String(previewModeEnabled);
             previewToggleBtn.setAttribute('aria-pressed', previewModeEnabled ? 'true' : 'false');
             previewToggleBtn.title = previewModeEnabled
                 ? 'Preview is ON - first tap previews, second tap selects'
@@ -6320,7 +6325,6 @@
             { id: 'autoClean', buttonId: 'speak-build-autoclean-btn', enabled: true },
             { id: 'backspace', buttonId: 'backspace-build-btn',       enabled: true },
             { id: 'clear',     buttonId: 'clear-text-btn',            enabled: true },
-            { id: 'preview',   buttonId: 'preview-toggle-btn',        enabled: true },
             { id: 'pastTense', buttonId: 'past-tense-toggle-btn',     enabled: true },
             { id: 'plural',    buttonId: 'plural-toggle-btn',         enabled: true },
             { id: 'location',  buttonId: 'location-picker-btn',       enabled: false },

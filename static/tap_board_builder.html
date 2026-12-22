@@ -179,11 +179,23 @@
                     </div>
                     <div class="srow">
                         <div class="srow-meta">
-                            <span class="srow-label">Include Dynamic Row</span>
-                            <span class="srow-desc">Add one AI-generated predictive row at the bottom of the word grid</span>
+                            <span class="srow-label">Number of Dynamic Rows</span>
+                            <span class="srow-desc">AI-generated predictive rows at the bottom of the grid. Must be at least 1 less than the total number of rows. Set to 0 to disable.</span>
                         </div>
                         <div class="srow-ctrl">
-                            <label class="tog"><input type="checkbox" id="ts-tapDynamicRows"><span class="tog-slider"></span></label>
+                            <input type="number" id="ts-tapDynamicRows" min="0" max="9" value="1" class="sinput" style="width:80px; text-align:center;">
+                        </div>
+                    </div>
+                    <div class="srow">
+                        <div class="srow-meta">
+                            <span class="srow-label">Dynamic Row Position</span>
+                            <span class="srow-desc">Display the AI-generated dynamic rows at the top or bottom of the grid</span>
+                        </div>
+                        <div class="srow-ctrl">
+                            <select id="ts-dynamicRowPosition" class="sselect">
+                                <option value="bottom">Bottom</option>
+                                <option value="top">Top</option>
+                            </select>
                         </div>
                     </div>
                 </div>
@@ -221,6 +233,15 @@
                         </div>
                         <div class="srow-ctrl">
                             <label class="tog"><input type="checkbox" id="ts-disableTapPictograms"><span class="tog-slider"></span></label>
+                        </div>
+                    </div>
+                    <div class="srow">
+                        <div class="srow-meta">
+                            <span class="srow-label">Hide Pictogram Label</span>
+                            <span class="srow-desc">When a button has an image, hide the text label below it. Buttons without images always show their label.</span>
+                        </div>
+                        <div class="srow-ctrl">
+                            <label class="tog"><input type="checkbox" id="ts-hidePictogramLabel"><span class="tog-slider"></span></label>
                         </div>
                     </div>
                 </div>
@@ -363,16 +384,16 @@
                             <input type="text" id="locPeoplePresent" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g., Mom, teacher, friends">
                         </div>
                         <div>
-                            <label for="locActivity" class="block text-sm font-medium text-gray-700">Activity</label>
-                            <input type="text" id="locActivity" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g., doing homework, playing outside">
+                            <label for="psLocActivity" class="block text-sm font-medium text-gray-700">Activity</label>
+                            <input type="text" id="psLocActivity" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g., doing homework, playing outside">
                         </div>
                         <div>
-                            <label for="locExclusions" class="block text-sm font-medium text-gray-700">Exclusions</label>
-                            <input type="text" id="locExclusions" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="Words or topics to exclude">
+                            <label for="psLocExclusions" class="block text-sm font-medium text-gray-700">Exclusions</label>
+                            <input type="text" id="psLocExclusions" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="Words or topics to exclude">
                         </div>
                         <div>
-                            <label for="locMaxOptions" class="block text-sm font-medium text-gray-700">Max Options</label>
-                            <input type="number" id="locMaxOptions" class="mt-1 block w-32 px-3 py-2 border border-gray-300 rounded-md text-sm" min="10" max="100" placeholder="30">
+                            <label for="psLocMaxOptions" class="block text-sm font-medium text-gray-700">Max Options</label>
+                            <input type="number" id="psLocMaxOptions" class="mt-1 block w-32 px-3 py-2 border border-gray-300 rounded-md text-sm" min="10" max="100" placeholder="30">
                         </div>
                     </div>
                 </div>
@@ -1258,6 +1279,18 @@
         });
 
         function setupEventListeners() {
+            // Keep dynamic rows max in sync with total rows
+            const tapWordsRowsEl = document.getElementById('ts-tapWordsRows');
+            const tapDynamicRowsEl = document.getElementById('ts-tapDynamicRows');
+            if (tapWordsRowsEl && tapDynamicRowsEl) {
+                tapWordsRowsEl.addEventListener('input', () => {
+                    const total = parseInt(tapWordsRowsEl.value) || 4;
+                    const dynMax = Math.max(1, total - 1);
+                    tapDynamicRowsEl.max = dynMax;
+                    if (parseInt(tapDynamicRowsEl.value) > dynMax) tapDynamicRowsEl.value = dynMax;
+                });
+            }
+
             document.getElementById('selectBoard').addEventListener('change', handleBoardSelected);
             document.getElementById('createNewBoardBtn').addEventListener('click', promptCreateNewBoard);
             document.getElementById('switch-user-button').addEventListener('click', () => {
@@ -2128,16 +2161,16 @@
             const btn = document.getElementById('locGenerateBtn');
             btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating…';
             try {
-                // Build topic string with location context — same format as Bravo Assist
-                let topicParts = [location];
-                if (people) topicParts.push(`with ${people}`);
-                if (activity) topicParts.push(`doing ${activity}`);
-                const topic = topicParts.join(', ');
-
                 const response = await fetch('/api/tap-interface/generate-page-buttons', {
                     method: 'POST',
                     headers: getAuthHeaders(),
-                    body: JSON.stringify({ topic, exclusions, count: maxOptions }),
+                    body: JSON.stringify({
+                        location_name: location,
+                        people_present: people || '',
+                        activity: activity || '',
+                        exclusions,
+                        count: maxOptions,
+                    }),
                 });
                 if (!response.ok) throw new Error(await response.text() || `HTTP ${response.status}`);
                 const data = await response.json();
@@ -2352,9 +2385,9 @@
                 if (isLocation) {
                     document.getElementById('locLocationName').value = currentBoardData.location_name || '';
                     document.getElementById('locPeoplePresent').value = currentBoardData.people_present || '';
-                    document.getElementById('locActivity').value = currentBoardData.activity || '';
-                    document.getElementById('locExclusions').value = currentBoardData.location_exclusions || '';
-                    document.getElementById('locMaxOptions').value = currentBoardData.max_location_options || '';
+                    document.getElementById('psLocActivity').value = currentBoardData.activity || '';
+                    document.getElementById('psLocExclusions').value = currentBoardData.location_exclusions || '';
+                    document.getElementById('psLocMaxOptions').value = currentBoardData.max_location_options || '';
                 }
             }
 
@@ -3623,9 +3656,9 @@
                 fitzgeraldColorCoding: !!(document.getElementById('fitzgeraldColorCoding')?.checked),
                 location_name: isLocationBoard ? (document.getElementById('locLocationName')?.value.trim() || null) : null,
                 people_present: isLocationBoard ? (document.getElementById('locPeoplePresent')?.value.trim() || null) : null,
-                activity: isLocationBoard ? (document.getElementById('locActivity')?.value.trim() || null) : null,
-                location_exclusions: isLocationBoard ? (document.getElementById('locExclusions')?.value.trim() || null) : null,
-                max_location_options: isLocationBoard ? (parseInt(document.getElementById('locMaxOptions')?.value) || null) : null,
+                activity: isLocationBoard ? (document.getElementById('psLocActivity')?.value.trim() || null) : null,
+                location_exclusions: isLocationBoard ? (document.getElementById('psLocExclusions')?.value.trim() || null) : null,
+                max_location_options: isLocationBoard ? (parseInt(document.getElementById('psLocMaxOptions')?.value) || null) : null,
             };
             try {
                 let response;
@@ -5139,7 +5172,6 @@
             { id: 'autoClean', label: 'Auto Clean Speak', enabled: true },
             { id: 'backspace', label: 'Backspace',        enabled: true },
             { id: 'clear',     label: 'Clear Text',       enabled: true },
-            { id: 'preview',   label: 'Preview',          enabled: true },
             { id: 'pastTense', label: 'Past Tense',       enabled: true },
             { id: 'plural',    label: 'Plural',           enabled: true },
         ];
@@ -5196,11 +5228,17 @@
                 const el = id => document.getElementById(id);
                 if (el('ts-gridColumnsSlider')) el('ts-gridColumnsSlider').value = s.gridColumns !== undefined ? s.gridColumns : 6;
                 if (el('ts-tapWordsRows'))      el('ts-tapWordsRows').value      = s.tapWordsRows !== undefined ? s.tapWordsRows : 4;
-                if (el('ts-tapDynamicRows'))    el('ts-tapDynamicRows').checked  = parseInt(s.tapDynamicRows) === 1;
+                if (el('ts-tapDynamicRows')) {
+                    const dynMax = Math.max(1, (s.tapWordsRows !== undefined ? s.tapWordsRows : 4) - 1);
+                    el('ts-tapDynamicRows').max   = dynMax;
+                    el('ts-tapDynamicRows').value = Math.min(s.tapDynamicRows !== undefined ? s.tapDynamicRows : 1, dynMax);
+                }
                 if (el('ts-enableSightWords'))  el('ts-enableSightWords').checked = s.enableSightWords !== false;
                 if (el('ts-sightWordGradeLevel')) el('ts-sightWordGradeLevel').value = s.sightWordGradeLevel || 'pre_k';
                 if (el('ts-disableTapPictograms')) el('ts-disableTapPictograms').checked = s.disableTapPictograms || false;
                 if (el('ts-showGridActionToolbar')) el('ts-showGridActionToolbar').checked = s.showGridActionToolbar || false;
+                if (el('ts-hidePictogramLabel')) el('ts-hidePictogramLabel').checked = s.hidePictogramLabel || false;
+                if (el('ts-dynamicRowPosition')) el('ts-dynamicRowPosition').value = s.dynamicRowPosition || 'bottom';
                 const fitzEnabled = s.fitzgeraldColorCodingEnabled || false;
                 if (el('ts-fitzgeraldColorCodingEnabled')) el('ts-fitzgeraldColorCodingEnabled').checked = fitzEnabled;
                 if (el('ts-fitzUpdateRow')) el('ts-fitzUpdateRow').style.display = fitzEnabled ? '' : 'none';
@@ -5233,13 +5271,15 @@
                 const el = id => document.getElementById(id);
                 const newGridColumns        = parseInt(el('ts-gridColumnsSlider')?.value) || 6;
                 const newTapWordsRows       = parseInt(el('ts-tapWordsRows')?.value) || 4;
-                const newTapDynamicRows     = el('ts-tapDynamicRows')?.checked ? 1 : 0;
+                const newTapDynamicRows     = Math.max(0, Math.min(newTapWordsRows - 1, parseInt(el('ts-tapDynamicRows')?.value) || 0));
                 const newUseHybridPages     = newTapDynamicRows > 0;
                 const enableSightWords      = el('ts-enableSightWords')?.checked !== false;
                 const sightWordGradeLevel   = el('ts-sightWordGradeLevel')?.value || 'pre_k';
                 const disableTapPictograms        = el('ts-disableTapPictograms')?.checked || false;
                 const fitzgeraldColorCodingEnabled = el('ts-fitzgeraldColorCodingEnabled')?.checked || false;
                 const showGridActionToolbar       = el('ts-showGridActionToolbar')?.checked || false;
+                const hidePictogramLabel          = el('ts-hidePictogramLabel')?.checked || false;
+                const dynamicRowPosition          = el('ts-dynamicRowPosition')?.value || 'bottom';
                 try {
                     saveBtn.disabled = true;
                     saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Saving…';
@@ -5247,7 +5287,7 @@
                     const resp = await fetch('/api/settings', {
                         method: 'POST',
                         headers: getAuthHeaders(),
-                        body: JSON.stringify({ gridColumns: newGridColumns, tapWordsRows: newTapWordsRows, tapDynamicRows: newTapDynamicRows, useHybridPages: newUseHybridPages, enableSightWords, sightWordGradeLevel, disableTapPictograms, actionButtonConfig, fitzgeraldColorCodingEnabled, showGridActionToolbar }),
+                        body: JSON.stringify({ gridColumns: newGridColumns, tapWordsRows: newTapWordsRows, tapDynamicRows: newTapDynamicRows, useHybridPages: newUseHybridPages, enableSightWords, sightWordGradeLevel, disableTapPictograms, actionButtonConfig, fitzgeraldColorCodingEnabled, showGridActionToolbar, hidePictogramLabel, dynamicRowPosition }),
                     });
                     if (resp.ok) {
                         // Update module-level grid variables
