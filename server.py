@@ -1894,6 +1894,9 @@ DEFAULT_SETTINGS = {
     "bravoAssistEnabled": False,  # Bravo Assist admin voice command feature
     "fitzgeraldColorCodingEnabled": False,  # Modified Fitzgerald Key color coding for buttons and menus
     "showGridActionToolbar": False,  # Grid Action Toolbar (sort, filter, find) on the right of the grid
+    "hidePictogramLabel": False,  # Hide text label below pictogram when an image is assigned
+    "dynamicRowPosition": "bottom",  # Position of dynamic AI rows: "top" or "bottom"
+    "gatPhrasesOnly": False,  # Grid Action Toolbar: global phrases-only filter persisted across sessions
 }
 
 
@@ -9095,6 +9098,9 @@ class SettingsModel(BaseModel):
     bravoAssistEnabled: Optional[bool] = Field(None, description="Enable Bravo Assist admin voice command feature.")
     fitzgeraldColorCodingEnabled: Optional[bool] = Field(None, description="Enable Modified Fitzgerald Key color coding for all buttons and menus.")
     showGridActionToolbar: Optional[bool] = Field(None, description="Show the Grid Action Toolbar (sort, filter, find) on the right side of the grid.")
+    hidePictogramLabel: Optional[bool] = Field(None, description="Hide text label below pictogram when an image is assigned to a button.")
+    dynamicRowPosition: Optional[str] = Field(None, description="Position of dynamic AI rows: 'top' or 'bottom'.")
+    gatPhrasesOnly: Optional[bool] = Field(None, description="Global phrases-only filter for Grid Action Toolbar, persisted across sessions.")
 
 
     @field_validator('wakeWordInterjection', 'wakeWordName', 'CountryCode', mode='before')
@@ -20439,6 +20445,7 @@ class FreestyleCategoryWordsRequest(BaseModel):
     originating_button_text: Optional[str] = Field(None, description="Text of the button that originated the freestyle navigation")
     prefer_generic_fast: bool = Field(default=False, description="When true and no custom prompt is provided, return fast generic category words without LLM generation")
     target_locale: Optional[str] = Field(None, description="Optional locale override for generated words (e.g., es-US)")
+    prefer_phrases: bool = Field(default=False, description="When true, generate complete conversational phrases (3-8 words) instead of single words/short labels")
 
 
 def build_category_fallback_word_objects(
@@ -20493,7 +20500,7 @@ async def generate_category_words(
     request_start_time = time.perf_counter()
 
     try:
-        settings, user_info, user_current, _cw_consent, chat_narrative = await asyncio.gather(
+        settings, user_info, user_current, _cw_consent, chat_narrative, _cw_birthdays, _cw_friends_family = await asyncio.gather(
             load_settings_from_file(account_id, aac_user_id),
             load_firestore_document(
                 account_id=account_id,
@@ -20509,6 +20516,18 @@ async def generate_category_words(
             ),
             load_consent(account_id, aac_user_id),
             load_chat_derived_narrative(account_id, aac_user_id),
+            load_firestore_document(
+                account_id=account_id,
+                aac_user_id=aac_user_id,
+                doc_subpath="info/birthdays",
+                default_data={}
+            ),
+            load_firestore_document(
+                account_id=account_id,
+                aac_user_id=aac_user_id,
+                doc_subpath="info/friends_family",
+                default_data={}
+            ),
         )
         _cw_use_entered = is_personalization_enabled(_cw_consent)
 
@@ -20627,8 +20646,19 @@ async def generate_category_words(
                         + "\n".join(facts_lines)
                     )
 
+        today_date = dt.now().date()
+        celebrations_context = _build_upcoming_celebrations_context(
+            birthday_data=_cw_birthdays if _cw_use_entered else {},
+            friends_family_data=_cw_friends_family if _cw_use_entered else {},
+            settings_data=settings,
+            today_date=today_date,
+            days_ahead=60,
+            max_items=10,
+        )
+
         live_context_summary = ", ".join(
             part for part in [
+                f"date={today_date.isoformat()}",
                 f"location={user_current.get('location')}" if user_current.get('location') else "",
                 f"people={user_current.get('people')}" if user_current.get('people') else "",
                 f"activity={user_current.get('activity')}" if user_current.get('activity') else "",
@@ -20721,8 +20751,10 @@ async def generate_category_words(
             "vocabulary_level": vocabulary_level,
             "noun_only": is_noun_category,
             "adjective_only": is_adjective_category,
+            "prefer_phrases": bool(request.prefer_phrases),
             "facts": _facts_fingerprint,
             "allergies": _allergy_key,
+            "date": today_date.isoformat(),
         }
         quick_cache_key = (
             f"{account_id}|{aac_user_id}|cw|"
@@ -20764,7 +20796,43 @@ async def generate_category_words(
             "max_output_tokens": estimated_max_output_tokens,
         }
 
-        full_prompt = f"""{vocab_instruction}
+        if request.prefer_phrases:
+            full_prompt = f"""Generate complete conversational phrases for an AAC user.
+Return ONLY a valid JSON array with exactly {llm_request_options} objects.
+Each object must have:
+- text: a complete spoken phrase (3-8 words, first-person perspective, ready to say aloud)
+- keywords: an array of 0-3 short image-search hints
+
+{task_framing}
+User context: {user_context}
+Live context: {live_context_summary}
+Navigation context: {navigation_context or 'none'}
+Exclude: {exclude_words_text}
+{mood_context}
+{learned_facts_section}
+{celebrations_context}
+{ai_override_prompt_block}
+Rules:
+- Every option MUST be a complete spoken phrase (at least 3 words)
+- Use first-person perspective where natural ("I want to...", "Can we...", "Let's...")
+- Phrases should be ready to speak as a complete communication
+- No single words or two-word compound nouns
+- No markdown or commentary{language_instruction}
+
+Example:
+[{{"text":"I want to go home","keywords":["home"]}},{{"text":"Can we do that again","keywords":["repeat"]}}]"""
+
+            user_query_only = f"""{task_framing}
+Count={llm_request_options}
+Live={live_context_summary}
+Navigation={navigation_context or 'none'}
+Exclude={exclude_words_text}
+{mood_context}
+{celebrations_context}
+{ai_override_prompt_block}
+Return only JSON array of objects with text (full phrase) and keywords."""
+        else:
+            full_prompt = f"""{vocab_instruction}
 Generate AAC word options.
 Return ONLY a valid JSON array with exactly {llm_request_options} objects.
 Each object must have:
@@ -20780,6 +20848,7 @@ Exclude: {exclude_words_text}
 {adjective_constraint}
 {noun_constraint}
 {learned_facts_section}
+{celebrations_context}
 {ai_override_prompt_block}
 Rules:
 - Use common, useful, everyday AAC vocabulary
@@ -20789,7 +20858,7 @@ Rules:
 Example:
 [{{"text":"park","keywords":["outside"]}},{{"text":"school","keywords":["building"]}}]"""
 
-        user_query_only = f"""{task_framing}
+            user_query_only = f"""{task_framing}
 Count={llm_request_options}
 Live={live_context_summary}
 Navigation={navigation_context or 'none'}
@@ -20875,7 +20944,8 @@ Return only JSON array of objects with text and keywords."""
 
             word_text = re.sub(r'^\d+\.?\s*', '', word_text).strip().strip('"').strip("'")
             word_lower = word_text.lower()
-            if not word_text or len(word_text.split()) > 3 or word_lower in excluded_words or word_lower in seen_words:
+            max_words = 10 if request.prefer_phrases else 3
+            if not word_text or len(word_text.split()) > max_words or word_lower in excluded_words or word_lower in seen_words:
                 continue
             # Reject non-word JSON fragments (for example "[", "{", "text:").
             if re.fullmatch(r'[\[\]\{\}:,]+', word_text):
@@ -32660,13 +32730,40 @@ async def generate_page_buttons(
     aac_user_id = current_ids["aac_user_id"]
     body = await request.json()
     topic = str(body.get("topic", "")).strip()
-    if not topic:
+    location_name = str(body.get("location_name", "")).strip()
+    people_present = str(body.get("people_present", "")).strip()
+    activity = str(body.get("activity", "")).strip()
+    if not topic and not location_name:
         raise HTTPException(status_code=400, detail="topic is required")
     examples = str(body.get("examples", "")).strip()
     exclusions = str(body.get("exclusions", "")).strip()
     count = max(5, min(100, int(body.get("count", 30))))
 
-    prompt = f"""Generate exactly {count} AAC button labels for a communication board about this topic.
+    if location_name:
+        # Structured location prompt — matches Bravo Assist quality
+        prompt = f"""Generate exactly {count} AAC button labels for a communication board about this location.
+Location: {location_name}
+{f"People present: {people_present}" if people_present else ""}
+{f"Activity: {activity}" if activity else ""}
+{f"Do NOT include any of these: {exclusions}" if exclusions else ""}
+
+Include a MIX of all three types — spread them roughly evenly:
+1. SINGLE WORDS or short noun phrases (1-2 words): specific things, people, or places at this location.
+   Examples for Disneyland: "Castle", "Mickey Mouse", "roller coaster", "parade", "churro", "fireworks"
+2. ACTION WORDS or short verb phrases (1-3 words): things to do or request.
+   Examples for Disneyland: "go on ride", "take photo", "eat", "wait", "buy souvenir"
+3. FULL PHRASES or sentences (3-6 words): conversational things the user would actually say.
+   Examples for Disneyland: "I want to go on a ride", "I'm hungry", "Let's watch the parade", "That was so fun!"
+
+Rules:
+- Natural to say aloud
+- Relevant to the specific location, people, and activity above
+- No duplicates
+- Do NOT force first-person on single words or short nouns — just the concept (e.g. "churro", not "I want a churro")
+
+Respond with ONLY a JSON array of strings, e.g.: ["Castle", "go on ride", "I'm hungry", "Mickey Mouse", "That was amazing!"]"""
+    else:
+        prompt = f"""Generate exactly {count} AAC button labels for a communication board about this topic.
 Topic: {topic}
 {f"Examples of the type of options to generate: {examples}" if examples else ""}
 {f"Do NOT include any of these: {exclusions}" if exclusions else ""}

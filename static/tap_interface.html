@@ -718,9 +718,18 @@
         .gat-btn-sort    { background: linear-gradient(to bottom, #a78bfa, #8b5cf6); }
         .gat-btn-filter  { background: linear-gradient(to bottom, #34d399, #059669); }
         .gat-btn-find    { background: linear-gradient(to bottom, #22d3ee, #0891b2); }
-        .gat-btn-positive { background: linear-gradient(to bottom, #4ade80, #16a34a); }
-        .gat-btn-negative { background: linear-gradient(to bottom, #f87171, #dc2626); }
-        .gat-btn-phrases  { background: linear-gradient(to bottom, #f9a8d4, #db2777); }
+        .gat-btn-positive { background: linear-gradient(to bottom, #d1d5db, #9ca3af); color: #374151; }
+        .gat-btn-positive .gat-icon, .gat-btn-positive .gat-btn-sub { color: #374151; }
+        .gat-btn-positive[data-active="true"] { background: linear-gradient(to bottom, #4ade80, #16a34a); color: white; }
+        .gat-btn-positive[data-active="true"] .gat-icon, .gat-btn-positive[data-active="true"] .gat-btn-sub { color: white; }
+        .gat-btn-negative { background: linear-gradient(to bottom, #d1d5db, #9ca3af); color: #374151; }
+        .gat-btn-negative .gat-icon, .gat-btn-negative .gat-btn-sub { color: #374151; }
+        .gat-btn-negative[data-active="true"] { background: linear-gradient(to bottom, #f87171, #dc2626); color: white; }
+        .gat-btn-negative[data-active="true"] .gat-icon, .gat-btn-negative[data-active="true"] .gat-btn-sub { color: white; }
+        .gat-btn-phrases  { background: linear-gradient(to bottom, #d1d5db, #9ca3af); color: #374151; }
+        .gat-btn-phrases .gat-icon, .gat-btn-phrases .gat-btn-sub { color: #374151; }
+        .gat-btn-phrases[data-active="true"]  { background: linear-gradient(to bottom, #f9a8d4, #db2777); color: white; }
+        .gat-btn-phrases[data-active="true"] .gat-icon, .gat-btn-phrases[data-active="true"] .gat-btn-sub { color: white; }
         .gat-btn[data-active="true"] {
             outline: 2px solid white;
             filter: brightness(1.1);
@@ -2052,6 +2061,8 @@
         let SummaryOff = false; // Default summary state
         let enablePictograms = true; // Controlled by disableTapPictograms for Tap Interface
         let disableTapPictograms = false; // When true, Tap Interface is text-only (no images, no sight-word formatting)
+        let hidePictogramLabel = false; // When true, hide text label below buttons that have an image
+        let dynamicRowPosition = 'bottom'; // "top" or "bottom"
         let currentTtsVoiceName = 'en-US-Neural2-A'; // Default voice
         let currentSpeechRate = 180; // Default words-per-minute
         let applicationVolume = 8; // Default application volume (0-10 scale)
@@ -6158,9 +6169,13 @@
                 }
                 locationOverrideVoicesMap = normalizedOverrideVoices;
                 
-                // Load Pictogram setting
+                // Load Pictogram settings
                 disableTapPictograms = settings.disableTapPictograms === true;
                 enablePictograms = !disableTapPictograms;
+                hidePictogramLabel = settings.hidePictogramLabel === true;
+                if (settings.dynamicRowPosition === 'top' || settings.dynamicRowPosition === 'bottom') {
+                    dynamicRowPosition = settings.dynamicRowPosition;
+                }
                 console.log('disableTapPictograms setting:', disableTapPictograms);
                 console.log('Tap Interface pictogram mode:', enablePictograms ? 'enabled' : 'disabled (text-only mode)');
                 
@@ -6287,6 +6302,13 @@
                 // Apply Grid Action Toolbar
                 applyGridActionToolbar(settings ? settings.showGridActionToolbar === true : false);
 
+                // Load persisted phrases-only filter
+                if (settings && settings.gatPhrasesOnly === true) {
+                    gatPhrasesOnly = true;
+                    const phrasesBtn = document.getElementById('gat-phrases-btn');
+                    if (phrasesBtn) phrasesBtn.dataset.active = 'true';
+                }
+
             } catch (error) {
                 console.error('Error loading user settings:', error);
                 // Use defaults on error
@@ -6411,18 +6433,19 @@
                 phrasesBtn.addEventListener('click', async () => {
                     gatPhrasesOnly = !gatPhrasesOnly;
                     phrasesBtn.dataset.active = String(gatPhrasesOnly);
-                    // Re-render with filtered button set from offset 0
-                    if (!currentCategory) return;
-                    currentStaticPageOffset = 0;
-                    const sourceButtons = currentCategory.board_word_options || [];
-                    const filteredButtons = gatPhrasesOnly
-                        ? sourceButtons.filter(b => b && (b.text || b.label || '').trim().includes(' '))
-                        : sourceButtons;
-                    const newOptions = await resolveHybridBoardButtons(filteredButtons, currentCategory, [], 0);
-                    currentWordOptions = newOptions.slice();
-                    renderFreestyleOptions(newOptions, true);
-                    setTimeout(() => loadImagesForWords(newOptions, true), 50);
-                    gatApplyDisplayTransforms();
+                    // Persist to profile settings
+                    authenticatedFetch('/api/settings', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ gatPhrasesOnly })
+                    }).catch(e => console.warn('Failed to save gatPhrasesOnly:', e));
+                    // Reload the current page so static options sort correctly and dynamic
+                    // options are regenerated with prefer_phrases matching the new toggle state.
+                    if (currentCategory) {
+                        await selectCategory(currentCategory);
+                    } else {
+                        gatApplyDisplayTransforms();
+                    }
                 });
             }
         }
@@ -6498,7 +6521,25 @@
             }
         }
 
+        // Returns true for conversational phrases (3+ words, or 2-word strings that start with
+        // a pronoun, verb, greeting, or contain a contraction). Compound nouns like "police officer"
+        // return false; true phrases like "hi mom", "my dad", "let's go" return true.
+        function isGatConversationalPhrase(text) {
+            const t = String(text || '').trim().toLowerCase();
+            const words = t.split(/\s+/);
+            if (words.length < 2) return false;
+            if (words.length >= 3) return true;
+            // 2-word: require a conversational marker
+            if (t.includes("'")) return true; // contraction like "let's", "you're", "it's"
+            const first = words[0];
+            const PRONOUNS  = new Set(['i','you','he','she','we','they','me','my','your','our','their','its','this','that']);
+            const GREETINGS = new Set(['hi','hey','hello','bye','goodbye','thanks','thank','please','sorry','yes','no','ok','okay','wow','oops','ouch','great','cool','yay']);
+            const VERBS     = new Set(['is','are','was','were','do','did','does','can','will','have','has','had','go','get','got','want','need','like','love','feel','know','see','let','make','come','try','help','tell','show','stop','take','give']);
+            return PRONOUNS.has(first) || GREETINGS.has(first) || VERBS.has(first);
+        }
+
         function gatApplyDisplayTransforms() {
+            console.log(`[GAT] gatApplyDisplayTransforms called: phrasesOnly=${gatPhrasesOnly} sortAZ=${gatSortAZ}`);
             // Apply sort, letter filter, and sentiment filter to board buttons.
             // Sort and letter filter only affect static buttons.
             // Sentiment filter affects both static and dynamic buttons.
@@ -6511,6 +6552,7 @@
                     && !btn.classList.contains('empty-state'));
 
             const gatButtonLabel = btn => (btn.dataset.localizedLabel || btn.dataset.label || btn.querySelector('span')?.textContent || btn.textContent || '').trim();
+
 
             // Use visibility:hidden (not display:none) so hidden buttons preserve their grid space,
             // keeping the dynamic row pinned to the bottom regardless of how many are filtered out.
@@ -6541,17 +6583,40 @@
                 btn => btn.dataset.buttonType === 'dynamic' || btn.dataset.specialButton
             ) || null;
 
-            if (gatSortAZ) {
+            // Include empty-state buttons in the reorder so they don't pile up before sorted content
+            const emptyBtns = Array.from(container.querySelectorAll('.option-button, .freestyle-button'))
+                .filter(btn => btn.dataset.buttonType === 'static'
+                    && !btn.dataset.specialButton
+                    && btn.classList.contains('empty-state'));
+            const allStaticBtns = [...buttons, ...emptyBtns];
+
+            if (gatSortAZ || gatPhrasesOnly) {
                 // Record original DOM order on first sort so we can restore it later
-                buttons.forEach((btn, i) => {
+                allStaticBtns.forEach((btn, i) => {
                     if (!btn.dataset.gatOriginalOrder) btn.dataset.gatOriginalOrder = String(i);
                 });
                 const visible = buttons.filter(b => b.style.visibility !== 'hidden');
-                visible.sort((a, b) => gatButtonLabel(a).toLowerCase().localeCompare(gatButtonLabel(b).toLowerCase()));
-                visible.forEach(btn => anchor ? container.insertBefore(btn, anchor) : container.appendChild(btn));
+                const hidden = buttons.filter(b => b.style.visibility === 'hidden');
+                console.log(`[GAT sort] phrasesOnly=${gatPhrasesOnly} total=${buttons.length} visible=${visible.length} empty=${emptyBtns.length} anchor=${anchor?.dataset?.specialButton || anchor?.dataset?.buttonType || 'null'} labels:`, visible.slice(0,8).map(b => `"${gatButtonLabel(b)}"`));
+                visible.sort((a, b) => {
+                    const labelA = gatButtonLabel(a).toLowerCase();
+                    const labelB = gatButtonLabel(b).toLowerCase();
+                    const isPhrasesA = isGatConversationalPhrase(labelA);
+                    const isPhrasesB = isGatConversationalPhrase(labelB);
+                    // Phrases first when gatPhrasesOnly is active
+                    if (gatPhrasesOnly && isPhrasesA !== isPhrasesB) {
+                        return isPhrasesA ? -1 : 1;
+                    }
+                    // A-Z within each group (or overall when only sort is active)
+                    if (gatSortAZ) return labelA.localeCompare(labelB);
+                    return 0;
+                });
+                // Insert: sorted visible first, then hidden, then empty-state — all before anchor
+                const orderedAll = [...visible, ...hidden, ...emptyBtns];
+                orderedAll.forEach(btn => anchor ? container.insertBefore(btn, anchor) : container.appendChild(btn));
             } else {
-                // Restore original order (sort turned off)
-                const ordered = buttons.filter(b => b.dataset.gatOriginalOrder !== undefined);
+                // Restore original order (sort and phrases both turned off)
+                const ordered = allStaticBtns.filter(b => b.dataset.gatOriginalOrder !== undefined);
                 if (ordered.length) {
                     ordered.sort((a, b) => Number(a.dataset.gatOriginalOrder) - Number(b.dataset.gatOriginalOrder));
                     ordered.forEach(btn => anchor ? container.insertBefore(btn, anchor) : container.appendChild(btn));
@@ -7172,7 +7237,8 @@
                         current_mood: currentMood,
                         source_page: 'tap_interface',
                         originating_button_text: category || null,
-                        is_llm_generated: false
+                        is_llm_generated: false,
+                        prefer_phrases: !!gatPhrasesOnly
                     };
                     
                     console.log('🟡 Sending exclusion request to /api/freestyle/category-words:', requestBody);
@@ -7420,7 +7486,25 @@
             // Detect AI-generated boards with pool_index overflow (30-option pools)
             const allPoolBtns = configuredButtons
                 .filter(b => b && b.pool_index !== null && b.pool_index !== undefined)
-                .sort((a, b) => Number(a.pool_index) - Number(b.pool_index));
+                .sort((a, b) => {
+                    // Base sort by pool_index
+                    const indexDiff = Number(a.pool_index) - Number(b.pool_index);
+                    // If GAT phrases-first is active, sort phrases before single words across the whole pool
+                    // so that every pagination page shows phrases first
+                    if (gatPhrasesOnly) {
+                        const aLabel = String(a.text || a.label || '').toLowerCase();
+                        const bLabel = String(b.text || b.label || '').toLowerCase();
+                        const aIsPhrase = isGatConversationalPhrase(aLabel);
+                        const bIsPhrase = isGatConversationalPhrase(bLabel);
+                        if (aIsPhrase !== bIsPhrase) return aIsPhrase ? -1 : 1;
+                    }
+                    if (gatSortAZ) {
+                        const aLabel = String(a.text || a.label || '').toLowerCase();
+                        const bLabel = String(b.text || b.label || '').toLowerCase();
+                        return aLabel.localeCompare(bLabel);
+                    }
+                    return indexDiff;
+                });
             const hasPoolOverflow = allPoolBtns.length > 0 && allPoolBtns.some(b => b.row === null || b.row === undefined);
 
             // Suppress dynamic rows for pure static pool boards (no LLM prompt).
@@ -7739,7 +7823,17 @@
 
             // Ensure we have array of objects
             dynamicWords = dynamicWords.map(opt => (typeof opt === 'object' ? opt : { text: opt }));
-            
+
+            // Sort dynamic options phrases-first when the GAT Phrases toggle is active
+            if (gatPhrasesOnly && dynamicWords.length > 0) {
+                dynamicWords.sort((a, b) => {
+                    const aIsPhrase = isGatConversationalPhrase(String(a.text || '').trim());
+                    const bIsPhrase = isGatConversationalPhrase(String(b.text || '').trim());
+                    if (aIsPhrase !== bIsPhrase) return aIsPhrase ? -1 : 1;
+                    return 0;
+                });
+            }
+
             // Fill dynamic rows cells
             const dynamicButtons = [];
             const ts_base = Date.now();
@@ -15008,34 +15102,35 @@ VARIETY RULES:
             imageElement.style.height = '100%';
             imageElement.style.objectFit = 'cover';
             
-            const textFooter = document.createElement('div');
-            textFooter.style.minHeight = '14px';
-            textFooter.style.width = '100%';
-            textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
-            textFooter.style.backdropFilter = 'blur(4px)';
-            textFooter.style.color = 'white';
-            textFooter.style.display = 'flex';
-            textFooter.style.alignItems = 'center';
-            textFooter.style.justifyContent = 'center';
-            textFooter.style.padding = '0 3px';
-            textFooter.style.fontSize = '8px';
-            textFooter.style.lineHeight = '1.0';
-            textFooter.style.fontWeight = '600';
-            // Use a span (consistent with configureFreestyleButton) so variant code can find it
-            const labelSpan = document.createElement('span');
-            const variantOrig = btn.dataset.variantOriginal || text;
-            const activeVariant = variantMode ? variantCache.get(`${variantMode}:${variantOrig}`) : null;
-            labelSpan.textContent = (activeVariant && activeVariant !== text) ? activeVariant : text;
-            textFooter.appendChild(labelSpan);
-            // Restore variant highlight if a variant was active
-            if (activeVariant && activeVariant !== text) {
-                btn.classList.remove('variant-past', 'variant-plural');
-                btn.classList.add(variantMode === 'past' ? 'variant-past' : 'variant-plural');
-            }
-
             imageContainer.appendChild(imageElement);
             buttonContent.appendChild(imageContainer);
-            buttonContent.appendChild(textFooter);
+            if (!hidePictogramLabel) {
+                const textFooter = document.createElement('div');
+                textFooter.style.minHeight = '14px';
+                textFooter.style.width = '100%';
+                textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
+                textFooter.style.backdropFilter = 'blur(4px)';
+                textFooter.style.color = 'white';
+                textFooter.style.display = 'flex';
+                textFooter.style.alignItems = 'center';
+                textFooter.style.justifyContent = 'center';
+                textFooter.style.padding = '0 3px';
+                textFooter.style.fontSize = '8px';
+                textFooter.style.lineHeight = '1.0';
+                textFooter.style.fontWeight = '600';
+                // Use a span (consistent with configureFreestyleButton) so variant code can find it
+                const labelSpan = document.createElement('span');
+                const variantOrig = btn.dataset.variantOriginal || text;
+                const activeVariant = variantMode ? variantCache.get(`${variantMode}:${variantOrig}`) : null;
+                labelSpan.textContent = (activeVariant && activeVariant !== text) ? activeVariant : text;
+                textFooter.appendChild(labelSpan);
+                // Restore variant highlight if a variant was active
+                if (activeVariant && activeVariant !== text) {
+                    btn.classList.remove('variant-past', 'variant-plural');
+                    btn.classList.add(variantMode === 'past' ? 'variant-past' : 'variant-plural');
+                }
+                buttonContent.appendChild(textFooter);
+            }
             btn.appendChild(buttonContent);
         }
 
@@ -15126,34 +15221,34 @@ VARIETY RULES:
                             imageElement.style.height = '100%';
                             imageElement.style.objectFit = 'cover';
                             
-                            const textFooter = document.createElement('div');
-                            textFooter.style.minHeight = '14px';
-                            textFooter.style.width = '100%';
-                            textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
-                            textFooter.style.backdropFilter = 'blur(4px)';
-                            textFooter.style.color = 'white';
-                            textFooter.style.display = 'flex';
-                            textFooter.style.alignItems = 'center';
-                            textFooter.style.justifyContent = 'center';
-                            textFooter.style.padding = '0 3px';
-                            textFooter.style.boxSizing = 'border-box';
-                            textFooter.style.zIndex = '10';
-                            textFooter.style.position = 'absolute';
-                            textFooter.style.bottom = '0';
-                            textFooter.style.left = '0';
-                            textFooter.style.right = '0';
-                            
-                            const textSpan = document.createElement('span');
-                            textSpan.textContent = displayLabel;
-                            textSpan.style.fontSize = '0.54em';
-                            textSpan.style.fontWeight = '600';
-                            textSpan.style.textAlign = 'center';
-                            textSpan.style.lineHeight = '1.0';
-                            
                             imageContainer.appendChild(imageElement);
-                            textFooter.appendChild(textSpan);
                             buttonContent.appendChild(imageContainer);
-                            buttonContent.appendChild(textFooter);
+                            if (!hidePictogramLabel) {
+                                const textFooter = document.createElement('div');
+                                textFooter.style.minHeight = '14px';
+                                textFooter.style.width = '100%';
+                                textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
+                                textFooter.style.backdropFilter = 'blur(4px)';
+                                textFooter.style.color = 'white';
+                                textFooter.style.display = 'flex';
+                                textFooter.style.alignItems = 'center';
+                                textFooter.style.justifyContent = 'center';
+                                textFooter.style.padding = '0 3px';
+                                textFooter.style.boxSizing = 'border-box';
+                                textFooter.style.zIndex = '10';
+                                textFooter.style.position = 'absolute';
+                                textFooter.style.bottom = '0';
+                                textFooter.style.left = '0';
+                                textFooter.style.right = '0';
+                                const textSpan = document.createElement('span');
+                                textSpan.textContent = displayLabel;
+                                textSpan.style.fontSize = '0.54em';
+                                textSpan.style.fontWeight = '600';
+                                textSpan.style.textAlign = 'center';
+                                textSpan.style.lineHeight = '1.0';
+                                textFooter.appendChild(textSpan);
+                                buttonContent.appendChild(textFooter);
+                            }
                             categoryBtn.appendChild(buttonContent);
                         }
                     }).catch(error => {
@@ -15579,25 +15674,26 @@ VARIETY RULES:
                             imageElement.style.height = '100%';
                             imageElement.style.objectFit = 'cover';
 
-                            const textFooter = document.createElement('div');
-                            textFooter.style.minHeight = '14px';
-                            textFooter.style.width = '100%';
-                            textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
-                            textFooter.style.backdropFilter = 'blur(4px)';
-                            textFooter.style.color = 'white';
-                            textFooter.style.display = 'flex';
-                            textFooter.style.alignItems = 'center';
-                            textFooter.style.justifyContent = 'center';
-                            textFooter.style.padding = '0 3px';
-                            textFooter.style.boxSizing = 'border-box';
-                            textFooter.style.fontSize = '8px';
-                            textFooter.style.lineHeight = '1.0';
-                            textFooter.style.fontWeight = '600';
-                            textFooter.textContent = displayLabel;
-
                             imageContainer.appendChild(imageElement);
                             buttonContent.appendChild(imageContainer);
-                            buttonContent.appendChild(textFooter);
+                            if (!hidePictogramLabel) {
+                                const textFooter = document.createElement('div');
+                                textFooter.style.minHeight = '14px';
+                                textFooter.style.width = '100%';
+                                textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
+                                textFooter.style.backdropFilter = 'blur(4px)';
+                                textFooter.style.color = 'white';
+                                textFooter.style.display = 'flex';
+                                textFooter.style.alignItems = 'center';
+                                textFooter.style.justifyContent = 'center';
+                                textFooter.style.padding = '0 3px';
+                                textFooter.style.boxSizing = 'border-box';
+                                textFooter.style.fontSize = '8px';
+                                textFooter.style.lineHeight = '1.0';
+                                textFooter.style.fontWeight = '600';
+                                textFooter.textContent = displayLabel;
+                                buttonContent.appendChild(textFooter);
+                            }
                             modalBtn.appendChild(buttonContent);
                         }).catch(error => {
                             console.error('Error loading image for modal category button:', error);
@@ -15722,7 +15818,7 @@ VARIETY RULES:
             gatSortAZ = false;
             gatFilterLetter = null;
             gatSentimentFilter = null;
-            gatPhrasesOnly = false;
+            // gatPhrasesOnly is a global persistent toggle — not reset on page change
             gatUpdateFilterButton();
             const positiveEl = document.getElementById('gat-positive-btn');
             const negativeEl = document.getElementById('gat-negative-btn');
@@ -15731,7 +15827,7 @@ VARIETY RULES:
             const sortBtnEl = document.getElementById('gat-sort-btn');
             if (sortBtnEl) sortBtnEl.dataset.active = 'false';
             const phrasesEl = document.getElementById('gat-phrases-btn');
-            if (phrasesEl) phrasesEl.dataset.active = 'false';
+            if (phrasesEl) phrasesEl.dataset.active = String(gatPhrasesOnly);
             if (event && event.target && !temporaryNavigationPending) {
                 clearTemporaryNavigationState('manual category selection');
             }
@@ -16008,34 +16104,34 @@ Avoid phrases that are literally about the home as a building or location. Keep 
                         imageElement.style.height = '100%';
                         imageElement.style.objectFit = 'cover';
                         
-                        const textFooter = document.createElement('div');
-                        textFooter.style.minHeight = '14px';
-                        textFooter.style.width = '100%';
-                        textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
-                        textFooter.style.backdropFilter = 'blur(4px)';
-                        textFooter.style.color = 'white';
-                        textFooter.style.display = 'flex';
-                        textFooter.style.alignItems = 'center';
-                        textFooter.style.justifyContent = 'center';
-                        textFooter.style.padding = '0 3px';
-                        textFooter.style.boxSizing = 'border-box';
-                        textFooter.style.zIndex = '10';
-                        textFooter.style.position = 'absolute';
-                        textFooter.style.bottom = '0';
-                        textFooter.style.left = '0';
-                        textFooter.style.right = '0';
-                        
-                        const textSpan = document.createElement('span');
-                        textSpan.textContent = displayChildLabel;
-                        textSpan.style.fontSize = '0.54em';
-                        textSpan.style.fontWeight = '600';
-                        textSpan.style.textAlign = 'center';
-                        textSpan.style.lineHeight = '1.0';
-                        
                         imageContainer.appendChild(imageElement);
-                        textFooter.appendChild(textSpan);
                         buttonContent.appendChild(imageContainer);
-                        buttonContent.appendChild(textFooter);
+                        if (!hidePictogramLabel) {
+                            const textFooter = document.createElement('div');
+                            textFooter.style.minHeight = '14px';
+                            textFooter.style.width = '100%';
+                            textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
+                            textFooter.style.backdropFilter = 'blur(4px)';
+                            textFooter.style.color = 'white';
+                            textFooter.style.display = 'flex';
+                            textFooter.style.alignItems = 'center';
+                            textFooter.style.justifyContent = 'center';
+                            textFooter.style.padding = '0 3px';
+                            textFooter.style.boxSizing = 'border-box';
+                            textFooter.style.zIndex = '10';
+                            textFooter.style.position = 'absolute';
+                            textFooter.style.bottom = '0';
+                            textFooter.style.left = '0';
+                            textFooter.style.right = '0';
+                            const textSpan = document.createElement('span');
+                            textSpan.textContent = displayChildLabel;
+                            textSpan.style.fontSize = '0.54em';
+                            textSpan.style.fontWeight = '600';
+                            textSpan.style.textAlign = 'center';
+                            textSpan.style.lineHeight = '1.0';
+                            textFooter.appendChild(textSpan);
+                            buttonContent.appendChild(textFooter);
+                        }
                         categoryBtn.appendChild(buttonContent);
                     }
                 }).catch(error => {
@@ -16204,6 +16300,14 @@ Avoid phrases that are literally about the home as a building or location. Keep 
                 } else {
                     await updateFreestyleOptionsWithContext(categoryForApi, true, currentWordsPrompt, currentInstructionPrompt);
                 }
+                // Guaranteed GAT transform pass after all async rendering settles for subcategories
+                // (renderFreestyleOptions schedules its own RAF, but the async await above can delay
+                // the frame enough that the check fires before gatPhrasesOnly is re-evaluated)
+                requestAnimationFrame(() => {
+                    if (gatSortAZ || gatFilterLetter || gatPhrasesOnly) {
+                        requestAnimationFrame(gatApplyDisplayTransforms);
+                    }
+                });
             } catch (error) {
                 console.error('Error loading subcategory options:', error);
                 renderCategoryOptions([]);
@@ -16703,30 +16807,30 @@ ${getTapLanguageDirective()}
                             imageElement.style.height = '100%';
                             imageElement.style.objectFit = 'cover';
                             
-                            const textFooter = document.createElement('div');
-                            textFooter.style.minHeight = '14px';
-                            textFooter.style.width = '100%';
-                            textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
-                            textFooter.style.backdropFilter = 'blur(4px)';
-                            textFooter.style.color = 'white';
-                            textFooter.style.display = 'flex';
-                            textFooter.style.alignItems = 'center';
-                            textFooter.style.justifyContent = 'center';
-                            textFooter.style.padding = '0 3px';
-                            textFooter.style.zIndex = '10';
-                            textFooter.style.boxSizing = 'border-box';
-                            
-                            const textSpan = document.createElement('span');
-                            textSpan.textContent = displayText;
-                            textSpan.style.fontSize = '0.54em';
-                            textSpan.style.fontWeight = 'bold';
-                            textSpan.style.textAlign = 'center';
-                            textSpan.style.lineHeight = '1.0';
-                            
                             imageContainer.appendChild(imageElement);
-                            textFooter.appendChild(textSpan);
                             buttonContent.appendChild(imageContainer);
-                            buttonContent.appendChild(textFooter);
+                            if (!hidePictogramLabel) {
+                                const textFooter = document.createElement('div');
+                                textFooter.style.minHeight = '14px';
+                                textFooter.style.width = '100%';
+                                textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
+                                textFooter.style.backdropFilter = 'blur(4px)';
+                                textFooter.style.color = 'white';
+                                textFooter.style.display = 'flex';
+                                textFooter.style.alignItems = 'center';
+                                textFooter.style.justifyContent = 'center';
+                                textFooter.style.padding = '0 3px';
+                                textFooter.style.zIndex = '10';
+                                textFooter.style.boxSizing = 'border-box';
+                                const textSpan = document.createElement('span');
+                                textSpan.textContent = displayText;
+                                textSpan.style.fontSize = '0.54em';
+                                textSpan.style.fontWeight = 'bold';
+                                textSpan.style.textAlign = 'center';
+                                textSpan.style.lineHeight = '1.0';
+                                textFooter.appendChild(textSpan);
+                                buttonContent.appendChild(textFooter);
+                            }
                             btn.appendChild(buttonContent);
                         }
                         }).catch(error => {
@@ -17772,10 +17876,17 @@ ${getTapLanguageDirective()}
 
             console.log(`🔄 Something Else: cycling to static offset ${currentStaticPageOffset}, pool page ${currentPoolPage}`);
 
+            // Exclude currently-visible dynamic options so the LLM generates fresh ones
+            const currentDynamicExclusions = freestyleOptions
+                ? Array.from(freestyleOptions.querySelectorAll('.option-button[data-button-type="dynamic"]'))
+                    .map(btn => btn.dataset.label || btn.textContent?.trim() || '')
+                    .filter(Boolean)
+                : [];
+
             const newOptions = await resolveHybridBoardButtons(
                 currentCategory.board_word_options || [],
                 currentCategory,
-                [],
+                currentDynamicExclusions,
                 currentStaticPageOffset
             );
 
@@ -17964,6 +18075,7 @@ ${getTapLanguageDirective()}
             const optionModifierTriggerId = option.modifier_trigger_id;
             const configuredImageUrl = option.image_url || null;
             const isSightWord = isTapSightWord(displayText);
+            btn.dataset.label = displayText;
 
             const optionIndex = currentWordOptions.findIndex(candidate => candidate === rawOption);
             if (optionIndex >= 0) {
@@ -18007,39 +18119,41 @@ ${getTapLanguageDirective()}
                         imageElement.style.height = '100%';
                         imageElement.style.objectFit = 'cover';
 
-                        const textFooter = document.createElement('div');
-                        textFooter.style.minHeight = '14px';
-                        textFooter.style.width = '100%';
-                        textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
-                        textFooter.style.backdropFilter = 'blur(4px)';
-                        textFooter.style.color = 'white';
-                        textFooter.style.display = 'flex';
-                        textFooter.style.alignItems = 'center';
-                        textFooter.style.justifyContent = 'center';
-                        textFooter.style.padding = '0 3px';
-                        textFooter.style.zIndex = '10';
-                        textFooter.style.boxSizing = 'border-box';
-
-                        const textSpan = document.createElement('span');
-                        // If a variant mode is active for this button, use the variant text
-                        const pendingVariant = (btn.dataset.variantOriginal && variantMode)
-                            ? variantCache.get(`${variantMode}:${btn.dataset.variantOriginal}`)
-                            : null;
-                        textSpan.textContent = (pendingVariant && pendingVariant !== displayText)
-                            ? pendingVariant
-                            : displayText;
-                        textSpan.style.fontSize = '0.54em';
-                        textSpan.style.fontWeight = 'bold';
-                        textSpan.style.textAlign = 'center';
-                        textSpan.style.lineHeight = '1.0';
-
                         imageContainer.appendChild(imageElement);
-                        textFooter.appendChild(textSpan);
                         buttonContent.appendChild(imageContainer);
-                        buttonContent.appendChild(textFooter);
+                        if (!hidePictogramLabel) {
+                            const textFooter = document.createElement('div');
+                            textFooter.style.minHeight = '14px';
+                            textFooter.style.width = '100%';
+                            textFooter.style.backgroundColor = 'rgba(0, 0, 0, 0.85)';
+                            textFooter.style.backdropFilter = 'blur(4px)';
+                            textFooter.style.color = 'white';
+                            textFooter.style.display = 'flex';
+                            textFooter.style.alignItems = 'center';
+                            textFooter.style.justifyContent = 'center';
+                            textFooter.style.padding = '0 3px';
+                            textFooter.style.zIndex = '10';
+                            textFooter.style.boxSizing = 'border-box';
+                            const textSpan = document.createElement('span');
+                            const pendingVariant = (btn.dataset.variantOriginal && variantMode)
+                                ? variantCache.get(`${variantMode}:${btn.dataset.variantOriginal}`)
+                                : null;
+                            textSpan.textContent = (pendingVariant && pendingVariant !== displayText)
+                                ? pendingVariant
+                                : displayText;
+                            textSpan.style.fontSize = '0.54em';
+                            textSpan.style.fontWeight = 'bold';
+                            textSpan.style.textAlign = 'center';
+                            textSpan.style.lineHeight = '1.0';
+                            textFooter.appendChild(textSpan);
+                            buttonContent.appendChild(textFooter);
+                        }
                         btn.appendChild(buttonContent);
                         // Restore variant highlight class if variant was active when image loaded
-                        if (pendingVariant && pendingVariant !== displayText) {
+                        const pendingVariantCheck = (btn.dataset.variantOriginal && variantMode)
+                            ? variantCache.get(`${variantMode}:${btn.dataset.variantOriginal}`)
+                            : null;
+                        if (pendingVariantCheck && pendingVariantCheck !== displayText) {
                             btn.classList.add(variantMode === 'past' ? 'variant-past' : 'variant-plural');
                         }
                     }
@@ -18402,6 +18516,18 @@ ${getTapLanguageDirective()}
                 freestyleOptions.dataset.boardLayoutCols = String(boardCols);
                 freestyleOptions.style.alignContent = 'start';
 
+                // Determine row render order (dynamic rows first when dynamicRowPosition === 'top')
+                let numDynRowsAtTop = 0;
+                const dynOriginalRowSet = new Set();
+                if (dynamicRowPosition === 'top') {
+                    options.forEach(o => {
+                        if (o && o.button_type === 'dynamic' && Number.isFinite(Number(o.row))) {
+                            dynOriginalRowSet.add(Number(o.row));
+                        }
+                    });
+                    numDynRowsAtTop = dynOriginalRowSet.size;
+                }
+
                 const optionsByPosition = new Map();
                 let maxSourceRow = -1;
                 let maxSourceCol = -1;
@@ -18454,51 +18580,36 @@ ${getTapLanguageDirective()}
                 const hasMoreStaticOptions = (sePool && sePool.length > sePageSize) || hasPoolOverflowForSE;
                 const showSomethingElseInBoard = effectiveBoardDrForSE > 0 || hasMoreStaticOptions;
 
-                for (let row = 0; row < effectiveDisplayRows; row++) {
+                // Build row render order: dynamic rows first when dynamicRowPosition === 'top'
+                const rowOrder = [];
+                if (dynamicRowPosition === 'top' && numDynRowsAtTop > 0) {
+                    const sortedDynRows = [...dynOriginalRowSet].sort((a, b) => a - b);
+                    for (let r = 0; r < effectiveDisplayRows; r++) {
+                        if (!dynOriginalRowSet.has(r)) continue;
+                        rowOrder.push(r);
+                    }
+                    // Sort dynamic rows by original row value, then static rows in order
+                    rowOrder.length = 0;
+                    sortedDynRows.forEach(r => rowOrder.push(r));
+                    for (let r = 0; r < effectiveDisplayRows; r++) {
+                        if (!dynOriginalRowSet.has(r)) rowOrder.push(r);
+                    }
+                } else {
+                    for (let r = 0; r < effectiveDisplayRows; r++) rowOrder.push(r);
+                }
+
+                for (let visualRowIdx = 0; visualRowIdx < effectiveDisplayRows; visualRowIdx++) {
+                    const row = rowOrder[visualRowIdx];
                     for (let col = 0; col < effectiveBoardCols; col++) {
                         const rawOption = optionsByPosition.get(`${row}:${col}`) || null;
                         const option = rawOption;
-                        const isGoBackSlot = (tapNavigationStack.length > 0) && (row === effectiveDisplayRows - 1 && col === effectiveBoardCols - 1);
+                        // More Options: in last dynamic visual row when top, otherwise last visual row; always far-right column
+                        const seTargetVisualRow = (dynamicRowPosition === 'top' && numDynRowsAtTop > 0)
+                            ? numDynRowsAtTop - 1
+                            : effectiveDisplayRows - 1;
                         const isSomethingElseSlot = showSomethingElseInBoard && (
-                            (tapNavigationStack.length > 0 && effectiveBoardCols >= 2)
-                                ? (row === effectiveDisplayRows - 1 && col === effectiveBoardCols - 2)
-                                : (row === effectiveDisplayRows - 1 && col === effectiveBoardCols - 1)
+                            visualRowIdx === seTargetVisualRow && col === effectiveBoardCols - 1
                         );
-
-                        if (isGoBackSlot) {
-                            const btn = document.createElement('button');
-                            btn.className = 'option-button freestyle-button special-button-go-back';
-                            btn.dataset.specialButton = 'go-back';
-                            setTapSpecialButtonLabel(btn, getTapSpecialButtonLabelSync('go-back'));
-                            localizeTapSpecialButton(btn).catch(() => {});
-                            
-                            if (!deferImages) {
-                                const specialButtonConfig = getTapSpecialButtonConfig('go-back');
-                                getSymbolImageForText(specialButtonConfig.imageLookupText, specialButtonConfig.imageKeywords).then(imageUrl => {
-                                    if (imageUrl) {
-                                        applyImageToButton(btn, imageUrl, btn.dataset.localizedLabel || getTapSpecialButtonLabelSync('go-back'));
-                                        localizeTapSpecialButton(btn).catch(() => {});
-                                    }
-                                });
-                            }
-                            
-                            btn.addEventListener('click', async () => {
-                                await runTapActionOnce(btn, async () => {
-                                    console.log('🔄 Go Back clicked');
-                                    btn.classList.add('loading');
-                                    try {
-                                        await goBackToPriorBoard();
-                                    } catch (err) {
-                                        console.error('Error during go back:', err);
-                                    } finally {
-                                        btn.classList.remove('loading');
-                                    }
-                                });
-                            });
-                            
-                            boardFragment.appendChild(btn);
-                            continue;
-                        }
 
                         if (isSomethingElseSlot) {
                             const btn = document.createElement('button');
@@ -18546,6 +18657,10 @@ ${getTapLanguageDirective()}
                 freestyleOptions.appendChild(boardFragment);
                 // Double-RAF: first frame commits the DOM, second frame reads the settled flex layout height
                 requestAnimationFrame(() => requestAnimationFrame(updateGridRowHeight));
+                // Re-apply any active Grid Action Toolbar sort/filter after buttons render
+                if (gatSortAZ || gatFilterLetter || gatPhrasesOnly) {
+                    requestAnimationFrame(gatApplyDisplayTransforms);
+                }
                 // Reset variant mode each time a board is rendered
                 if (variantMode) {
                     variantMode = null;
@@ -18565,31 +18680,30 @@ ${getTapLanguageDirective()}
             // Use DocumentFragment for better performance (batch DOM updates)
             const fragment = document.createDocumentFragment();
             
-            // Fill up to FreestyleWordOptions word options, then add Something Else and optionally Go Back as extra slots
+            // Fill up to FreestyleWordOptions word options, then add Something Else as the last slot
             const maxWordOptions = FreestyleWordOptions;
-            const showGoBack = tapNavigationStack.length > 0;
-            const extraSlots = showGoBack ? 2 : 1;
-            const totalWordSlots = Math.min(options.length, FreestyleWordOptions - extraSlots) + extraSlots;
+            const totalWordSlots = Math.min(options.length, FreestyleWordOptions - 1) + 1;
 
             for (let i = 0; i < totalWordSlots; i++) {
                 const btn = document.createElement('button');
 
-                if (showGoBack && i === totalWordSlots - 2) {
-                    btn.className = 'option-button freestyle-button special-button-something-else';
-                    btn.dataset.specialButton = 'something-else';
-                    setTapSpecialButtonLabel(btn, getTapSpecialButtonLabelSync('something-else'));
+                if (i === totalWordSlots - 1) {
+                    const specialType = 'something-else';
+                    btn.className = `option-button freestyle-button special-button-${specialType}`;
+                    btn.dataset.specialButton = specialType;
+                    setTapSpecialButtonLabel(btn, getTapSpecialButtonLabelSync(specialType));
                     localizeTapSpecialButton(btn).catch(() => {});
-                    
+
                     if (!deferImages) {
-                        const specialButtonConfig = getTapSpecialButtonConfig('something-else');
+                        const specialButtonConfig = getTapSpecialButtonConfig(specialType);
                         getSymbolImageForText(specialButtonConfig.imageLookupText, specialButtonConfig.imageKeywords).then(imageUrl => {
                             if (imageUrl) {
-                                applyImageToButton(btn, imageUrl, btn.dataset.localizedLabel || getTapSpecialButtonLabelSync('something-else'));
+                                applyImageToButton(btn, imageUrl, btn.dataset.localizedLabel || getTapSpecialButtonLabelSync(specialType));
                                 localizeTapSpecialButton(btn).catch(() => {});
                             }
                         });
                     }
-                    
+
                     btn.onclick = async () => {
                         await runTapActionOnce(btn, async () => {
                             console.log('🔄 Something Else clicked for words (fallback)');
@@ -18603,48 +18717,6 @@ ${getTapLanguageDirective()}
                                 })
                                 .filter(text => typeof text === 'string' && text.trim() !== '');
                             await rebuildCurrentBoard(exclusions);
-                        });
-                    };
-                    
-                    fragment.appendChild(btn);
-                    continue;
-                }
-
-                if (i === totalWordSlots - 1) {
-                    const specialType = showGoBack ? 'go-back' : 'something-else';
-                    btn.className = `option-button freestyle-button special-button-${specialType}`;
-                    btn.dataset.specialButton = specialType;
-                    setTapSpecialButtonLabel(btn, getTapSpecialButtonLabelSync(specialType));
-                    localizeTapSpecialButton(btn).catch(() => {});
-                    
-                    if (!deferImages) {
-                        const specialButtonConfig = getTapSpecialButtonConfig(specialType);
-                        getSymbolImageForText(specialButtonConfig.imageLookupText, specialButtonConfig.imageKeywords).then(imageUrl => {
-                            if (imageUrl) {
-                                applyImageToButton(btn, imageUrl, btn.dataset.localizedLabel || getTapSpecialButtonLabelSync(specialType));
-                                localizeTapSpecialButton(btn).catch(() => {});
-                            }
-                        });
-                    }
-                    
-                    btn.onclick = async () => {
-                        await runTapActionOnce(btn, async () => {
-                            if (showGoBack) {
-                                console.log('🔄 Go Back clicked for words (fallback)');
-                                await goBackToPriorBoard();
-                            } else {
-                                console.log('🔄 Something Else clicked for words (fallback)');
-                                const exclusions = currentWordOptions
-                                    .map(opt => {
-                                        if (!opt) return null;
-                                        if (typeof opt === 'object') {
-                                            return opt.text || opt.label || opt.speech_text || null;
-                                        }
-                                        return opt;
-                                    })
-                                    .filter(text => typeof text === 'string' && text.trim() !== '');
-                                await rebuildCurrentBoard(exclusions);
-                            }
                         });
                     };
                     
@@ -18673,7 +18745,7 @@ ${getTapLanguageDirective()}
                 syncVariantToggleVisualState();
             }
             // Re-apply any active Grid Action Toolbar sort/filter after buttons render
-            if (gatSortAZ || gatFilterLetter) {
+            if (gatSortAZ || gatFilterLetter || gatPhrasesOnly) {
                 requestAnimationFrame(gatApplyDisplayTransforms);
             }
         }
