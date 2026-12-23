@@ -488,6 +488,13 @@
             background: linear-gradient(145deg, #4f46e5, #4338ca);
         }
 
+        #mood-picker-btn {
+            background: linear-gradient(145deg, #ec4899, #db2777);
+        }
+
+        #mood-picker-btn:hover {
+            background: linear-gradient(145deg, #db2777, #be185d);
+        }
 
         /* Modal styles for category navigation */
         .modal-overlay {
@@ -1845,6 +1852,10 @@
                         <div class="control-btn-label">Location</div>
                     </button>
                 </div>
+                <button id="mood-picker-btn" class="control-btn" title="Change mood" aria-label="Change mood" style="flex:0 0 72px;min-width:72px;">
+                    <div class="control-btn-icon"><i class="fas fa-face-smile"></i></div>
+                    <div class="control-btn-label">Mood</div>
+                </button>
             </div>
         </div>
 
@@ -1900,7 +1911,6 @@
                     <i class="fas fa-ear-listen gat-icon"></i>
                     <span class="gat-btn-sub">Preview</span>
                 </button>
-                <div class="gat-divider"></div>
                 <!-- Past Tense -->
                 <button class="gat-btn gat-btn-past" id="gat-past-btn" title="Toggle past tense" data-active="false">
                     <span class="gat-btn-label">-d</span>
@@ -1911,7 +1921,6 @@
                     <span class="gat-btn-label">-s</span>
                     <span class="gat-btn-sub">Plural</span>
                 </button>
-                <div class="gat-divider"></div>
                 <!-- Sort A-Z -->
                 <button class="gat-btn gat-btn-sort" id="gat-sort-btn" title="Sort A–Z" data-active="false">
                     <i class="fas fa-sort-alpha-down gat-icon"></i>
@@ -1927,7 +1936,6 @@
                     <i class="fas fa-search gat-icon"></i>
                     <span class="gat-btn-sub">Find</span>
                 </button>
-                <div class="gat-divider"></div>
                 <!-- Positive sentiment filter -->
                 <button class="gat-btn gat-btn-positive" id="gat-positive-btn" title="Filter positive options" data-active="false">
                     <i class="fas fa-thumbs-up gat-icon"></i>
@@ -1938,7 +1946,6 @@
                     <i class="fas fa-thumbs-down gat-icon"></i>
                     <span class="gat-btn-sub">-</span>
                 </button>
-                <div class="gat-divider"></div>
                 <!-- Phrases only filter -->
                 <button class="gat-btn gat-btn-phrases" id="gat-phrases-btn" title="Show phrases only" data-active="false">
                     <i class="fas fa-comment-dots gat-icon"></i>
@@ -6303,6 +6310,7 @@
 
                 // Apply action button toolbar configuration (order + visibility)
                 applyActionButtonConfig(settings ? settings.actionButtonConfig : null);
+                applyGatButtonConfig(settings ? settings.gatButtonConfig : null);
 
                 // Apply Grid Action Toolbar
                 applyGridActionToolbar(settings ? settings.showGridActionToolbar === true : false);
@@ -6328,6 +6336,7 @@
             { id: 'pastTense', buttonId: 'past-tense-toggle-btn',     enabled: true },
             { id: 'plural',    buttonId: 'plural-toggle-btn',         enabled: true },
             { id: 'location',  buttonId: 'location-picker-btn',       enabled: false },
+            { id: 'mood',      buttonId: 'mood-picker-btn',           enabled: true },
         ];
 
         function applyActionButtonConfig(config) {
@@ -6353,13 +6362,19 @@
                 });
             }
 
-            resolved.forEach(({ buttonId, enabled }) => {
+            resolved.forEach(({ id, buttonId, enabled }) => {
                 const btn = document.getElementById(buttonId);
-                if (btn) btn.style.display = enabled ? '' : 'none';
+                if (!btn) return;
+                // mood-picker-btn lives outside .control-buttons — only toggle visibility
+                if (id === 'mood') {
+                    btn.style.display = enabled ? '' : 'none';
+                    return;
+                }
+                btn.style.display = enabled ? '' : 'none';
             });
 
-            // Reorder DOM nodes to match resolved order
-            resolved.forEach(({ buttonId }) => {
+            // Reorder DOM nodes inside .control-buttons only (mood is a fixed far-right button)
+            resolved.filter(b => b.id !== 'mood').forEach(({ buttonId }) => {
                 const btn = document.getElementById(buttonId);
                 if (btn) container.appendChild(btn);
             });
@@ -6372,6 +6387,49 @@
         let gatFilterLetter = null; // null or 'A'-'Z'
         let gatSentimentFilter = null; // null, 'positive', or 'negative'
         let gatPhrasesOnly = false;
+
+        const GAT_BUTTON_DEFAULTS = [
+            { id: 'preview',   buttonIds: ['preview-toggle-btn'],               label: 'Preview',          enabled: true },
+            { id: 'past',      buttonIds: ['gat-past-btn'],                      label: 'Past',             enabled: true },
+            { id: 'plural',    buttonIds: ['gat-plural-btn'],                    label: 'Plural',           enabled: true },
+            { id: 'sort',      buttonIds: ['gat-sort-btn'],                      label: 'Sort',             enabled: true },
+            { id: 'filter',    buttonIds: ['gat-filter-btn'],                    label: 'Filter',           enabled: true },
+            { id: 'find',      buttonIds: ['gat-find-btn'],                      label: 'Find',             enabled: true },
+            { id: 'sentiment', buttonIds: ['gat-positive-btn','gat-negative-btn'], label: 'Positive/Negative', enabled: true },
+            { id: 'phrases',   buttonIds: ['gat-phrases-btn'],                  label: 'Phrases',          enabled: true },
+        ];
+
+        function applyGatButtonConfig(config) {
+            const toolbar = document.getElementById('grid-action-toolbar');
+            if (!toolbar) return;
+            let resolved = GAT_BUTTON_DEFAULTS.map(def => {
+                const saved = config && Array.isArray(config) ? config.find(c => c.id === def.id) : null;
+                return { ...def, enabled: saved ? saved.enabled : def.enabled };
+            });
+            if (config && Array.isArray(config) && config.length > 0) {
+                resolved.sort((a, b) => {
+                    const ai = config.findIndex(c => c.id === a.id);
+                    const bi = config.findIndex(c => c.id === b.id);
+                    if (ai === -1 && bi === -1) return 0;
+                    if (ai === -1) return 1;
+                    if (bi === -1) return -1;
+                    return ai - bi;
+                });
+            }
+            resolved.forEach(({ buttonIds, enabled }) => {
+                buttonIds.forEach(buttonId => {
+                    const btn = document.getElementById(buttonId);
+                    if (btn) btn.style.display = enabled ? '' : 'none';
+                });
+            });
+            // Reorder in toolbar
+            resolved.forEach(({ buttonIds }) => {
+                buttonIds.forEach(buttonId => {
+                    const btn = document.getElementById(buttonId);
+                    if (btn) toolbar.appendChild(btn);
+                });
+            });
+        }
 
         function applyGridActionToolbar(enabled) {
             const toolbar = document.getElementById('grid-action-toolbar');
@@ -21218,6 +21276,19 @@ ${getTapLanguageDirective()}
                 });
             }
             // ── End Location Picker ───────────────────────────────────────────
+
+            (function initMoodPicker() {
+                const moodBtn = document.getElementById('mood-picker-btn');
+                if (!moodBtn) return;
+                moodBtn.addEventListener('click', () => {
+                    enableSpeechSynthesis();
+                    if (typeof showMoodSelectionForce === 'function') {
+                        showMoodSelectionForce((selectedMood) => {
+                            console.log('Mood updated via toolbar:', selectedMood);
+                        });
+                    }
+                });
+            })();
 
             async function loadScheduledFavorite() {
                 if (!scheduledFavoriteToLoad) return;

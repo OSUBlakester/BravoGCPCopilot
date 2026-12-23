@@ -1891,6 +1891,7 @@ DEFAULT_SETTINGS = {
     "mascot": "buddy",
     "customMoodOptions": None,
     "actionButtonConfig": None,
+    "gatButtonConfig": None,
     "bravoAssistEnabled": False,  # Bravo Assist admin voice command feature
     "fitzgeraldColorCodingEnabled": False,  # Modified Fitzgerald Key color coding for buttons and menus
     "showGridActionToolbar": False,  # Grid Action Toolbar (sort, filter, find) on the right of the grid
@@ -9095,6 +9096,7 @@ class SettingsModel(BaseModel):
     mascot: Optional[str] = Field(None, description="Mascot character for button images (e.g., 'bobby', 'bonnie', 'buddy').")
     customMoodOptions: Optional[List[Dict[str, str]]] = Field(None, description="Custom list of mood options (name + emoji). Null means use built-in defaults.")
     actionButtonConfig: Optional[List[Dict[str, Any]]] = Field(None, description="Ordered list of action toolbar buttons with id and enabled flag.")
+    gatButtonConfig: Optional[List[Dict[str, Any]]] = Field(None, description="Ordered list of grid action toolbar buttons with id and enabled flag.")
     bravoAssistEnabled: Optional[bool] = Field(None, description="Enable Bravo Assist admin voice command feature.")
     fitzgeraldColorCodingEnabled: Optional[bool] = Field(None, description="Enable Modified Fitzgerald Key color coding for all buttons and menus.")
     showGridActionToolbar: Optional[bool] = Field(None, description="Show the Grid Action Toolbar (sort, filter, find) on the right side of the grid.")
