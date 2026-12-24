@@ -3669,6 +3669,7 @@ registerForm.addEventListener('submit', async (e) => {
             phrasesRows: 0,
             useHybridPages: false,
             tapDynamicRows: 1,
+            dynamicRowPosition: 'bottom',
             useBravoBuild: true,
             defaultButtonAction: 'do_nothing',
             disableTapPictograms: false,
@@ -3773,6 +3774,7 @@ registerForm.addEventListener('submit', async (e) => {
                     wizardState.phrasesRows = s.tapPhrasesRows !== undefined ? s.tapPhrasesRows : 0;
                     wizardState.useHybridPages = s.useHybridPages !== undefined ? s.useHybridPages : false;
                     wizardState.tapDynamicRows = s.tapDynamicRows !== undefined ? s.tapDynamicRows : 1;
+                    wizardState.dynamicRowPosition = s.dynamicRowPosition || 'bottom';
                     wizardState.useBravoBuild = s.useBravoBuild !== undefined ? s.useBravoBuild : true;
                     wizardState.defaultButtonAction = s.defaultButtonAction || (s.useBravoBuild ? 'use_ai' : 'do_nothing');
                     wizardState.userLanguage = s.userLanguage || 'en-US';
@@ -4533,12 +4535,22 @@ registerForm.addEventListener('submit', async (e) => {
                                 </div>
                                 <input id="wizardWordsRows" class="wizard-input wizard-input-number" type="number" min="1" max="7" value="${wizardState.wordsRows || 3}" style="width:64px;height:40px;font-size:1.15rem;padding:4px 0;text-align:center;box-sizing:border-box;flex-shrink:0;">
                             </div>
+                            <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid #e5e7eb;">
+                                <div style="flex:1;padding-right:16px;">
+                                    <div style="font-weight:600;color:#111827;font-size:0.95rem;margin-bottom:3px;">Number of Dynamic Rows</div>
+                                    <div style="font-size:0.8rem;color:#6b7280;line-height:1.4;">How many AI-generated rows to show. Set to 0 to disable. Each row acts like a predictive word bar — suggestions update based on what was just selected.</div>
+                                </div>
+                                <input id="wizardTapDynamicRows" class="wizard-input wizard-input-number" type="number" min="0" max="6" value="${wizardState.tapDynamicRows}" style="width:64px;height:40px;font-size:1.15rem;padding:4px 0;text-align:center;box-sizing:border-box;flex-shrink:0;">
+                            </div>
                             <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 0;">
                                 <div style="flex:1;padding-right:16px;">
-                                    <div style="font-weight:600;color:#111827;font-size:0.95rem;margin-bottom:3px;">Dynamic Row</div>
-                                    <div style="font-size:0.8rem;color:#6b7280;line-height:1.4;">Adds one AI-generated row at the bottom of each board — like the predictive word bar on a smartphone keyboard. The suggested words update based on what was just selected. Disable if you prefer a fully fixed layout.</div>
+                                    <div style="font-weight:600;color:#111827;font-size:0.95rem;margin-bottom:3px;">Dynamic Row Position</div>
+                                    <div style="font-size:0.8rem;color:#6b7280;line-height:1.4;">Whether the AI-generated row(s) appear at the top or bottom of the button grid.</div>
                                 </div>
-                                <input id="wizardTapDynamicRows" type="checkbox" ${wizardState.useHybridPages && wizardState.tapDynamicRows > 0 ? 'checked' : ''} style="width:22px;height:22px;flex-shrink:0;accent-color:#6366f1;cursor:pointer;">
+                                <select id="wizardDynamicRowPosition" style="height:40px;padding:4px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:0.95rem;flex-shrink:0;accent-color:#6366f1;">
+                                    <option value="bottom" ${(wizardState.dynamicRowPosition || 'bottom') === 'bottom' ? 'selected' : ''}>Bottom</option>
+                                    <option value="top" ${wizardState.dynamicRowPosition === 'top' ? 'selected' : ''}>Top</option>
+                                </select>
                             </div>
                         </div>
                         `;
@@ -4548,20 +4560,29 @@ registerForm.addEventListener('submit', async (e) => {
                     });
 
                     const wordsInput = document.getElementById('wizardWordsRows');
-                    const dynamicCheckbox = document.getElementById('wizardTapDynamicRows');
+                    const dynamicInput = document.getElementById('wizardTapDynamicRows');
+                    const positionSelect = document.getElementById('wizardDynamicRowPosition');
                     function updateRows() {
                         let total = parseInt(wordsInput.value, 10) || 3;
                         if (total < 1) total = 1;
                         if (total > 7) total = 7;
                         wordsInput.value = total;
-                        const dynamic = dynamicCheckbox.checked ? 1 : 0;
+                        let dVal = parseInt(dynamicInput.value, 10);
+                        if (isNaN(dVal) || dVal < 0) dVal = 0;
+                        const dynMax = Math.max(0, total - 1);
+                        if (dVal > dynMax) { dVal = dynMax; dynamicInput.value = dVal; }
+                        dynamicInput.max = dynMax;
                         wizardState.wordsRows = total;
-                        wizardState.tapDynamicRows = dynamic;
-                        wizardState.useHybridPages = dynamic > 0;
+                        wizardState.tapDynamicRows = dVal;
+                        wizardState.useHybridPages = dVal > 0;
                     }
+                    positionSelect.addEventListener('change', function() {
+                        wizardState.dynamicRowPosition = this.value;
+                    });
                     wordsInput.addEventListener('input', updateRows);
                     wordsInput.addEventListener('change', updateRows);
-                    dynamicCheckbox.addEventListener('change', updateRows);
+                    dynamicInput.addEventListener('input', updateRows);
+                    dynamicInput.addEventListener('change', updateRows);
                     updateRows();
                 } else {
                     titleEl.textContent = 'Button Size';
@@ -5157,12 +5178,14 @@ registerForm.addEventListener('submit', async (e) => {
                 if (wizardState.interfaceMode === 'tap') {
                     const wRows = document.getElementById('wizardWordsRows');
                     const dRows = document.getElementById('wizardTapDynamicRows');
+                    const posEl = document.getElementById('wizardDynamicRowPosition');
                     if (wRows) wizardState.wordsRows = Math.max(1, Math.min(7, parseInt(wRows.value) || 3));
                     if (dRows) {
-                        const dVal = dRows.checked ? 1 : 0;
+                        const dVal = Math.max(0, Math.min(wizardState.wordsRows - 1, parseInt(dRows.value) || 0));
                         wizardState.useHybridPages = dVal > 0;
                         wizardState.tapDynamicRows = dVal;
                     }
+                    if (posEl) wizardState.dynamicRowPosition = posEl.value || 'bottom';
                 }
             } else if (s === 5) {
                 if (wizardState.interfaceMode === 'tap') {
@@ -5321,6 +5344,7 @@ registerForm.addEventListener('submit', async (e) => {
                     tapPhrasesRows: 0,
                     useHybridPages: wizardState.useHybridPages,
                     tapDynamicRows: wizardState.tapDynamicRows,
+                    dynamicRowPosition: wizardState.dynamicRowPosition || 'bottom',
                     // Tap mode always uses do_nothing; scan mode uses whatever was set in the wizard
                     useBravoBuild: wizardState.interfaceMode === 'tap' ? false : wizardState.useBravoBuild,
                     defaultButtonAction: wizardState.interfaceMode === 'tap' ? 'do_nothing' : wizardState.defaultButtonAction,

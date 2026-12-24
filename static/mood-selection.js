@@ -249,16 +249,18 @@ class MoodSelection {
                 return;
             }
 
-            // Check if mood was already set this session
-            const existingMood = sessionStorage.getItem('currentSessionMood');
-            if (existingMood) {
-                console.log('Mood already set for this session:', existingMood);
-                // Use setTimeout to ensure onComplete callback is set before calling it
-                setTimeout(() => {
-                    if (this.onComplete) this.onComplete(existingMood);
-                }, 0);
-                return;
+            // Check if mood was already set this session (skip if forced re-show)
+            if (!this._forceShow) {
+                const existingMood = sessionStorage.getItem('currentSessionMood');
+                if (existingMood) {
+                    console.log('Mood already set for this session:', existingMood);
+                    setTimeout(() => {
+                        if (this.onComplete) this.onComplete(existingMood);
+                    }, 0);
+                    return;
+                }
             }
+            this._forceShow = false;
 
             // Only show loading overlay if we're actually going to show mood selection
             const loadingOverlay = this.showLoadingOverlay();
@@ -271,6 +273,11 @@ class MoodSelection {
             this.removeLoadingOverlay();
             if (this.onComplete) this.onComplete(null);
         }
+    }
+
+    async showForce(onComplete) {
+        this._forceShow = true;
+        return this.show(onComplete);
     }
 
     /**
@@ -1456,6 +1463,14 @@ function showMoodSelection(onComplete) {
  * Global function to get current mood (used by other scripts)
  * @returns {string|null} The current mood or null if none set
  */
+function showMoodSelectionForce(onComplete) {
+    if (globalMoodSelection) {
+        globalMoodSelection.showForce(onComplete);
+    } else {
+        showMoodSelection(onComplete);
+    }
+}
+
 function getCurrentMood() {
     return MoodSelection.getCurrentMood();
 }
@@ -1470,5 +1485,6 @@ function clearCurrentMood() {
 // Export for use in other modules
 window.MoodSelection = MoodSelection;
 window.showMoodSelection = showMoodSelection;
+window.showMoodSelectionForce = showMoodSelectionForce;
 window.getCurrentMood = getCurrentMood;
 window.clearCurrentMood = clearCurrentMood;

@@ -179,11 +179,23 @@
                     </div>
                     <div class="srow">
                         <div class="srow-meta">
-                            <span class="srow-label">Include Dynamic Row</span>
-                            <span class="srow-desc">Add one AI-generated predictive row at the bottom of the word grid</span>
+                            <span class="srow-label">Number of Dynamic Rows</span>
+                            <span class="srow-desc">AI-generated predictive rows at the bottom of the grid. Must be at least 1 less than the total number of rows. Set to 0 to disable.</span>
                         </div>
                         <div class="srow-ctrl">
-                            <label class="tog"><input type="checkbox" id="ts-tapDynamicRows"><span class="tog-slider"></span></label>
+                            <input type="number" id="ts-tapDynamicRows" min="0" max="9" value="1" class="sinput" style="width:80px; text-align:center;">
+                        </div>
+                    </div>
+                    <div class="srow">
+                        <div class="srow-meta">
+                            <span class="srow-label">Dynamic Row Position</span>
+                            <span class="srow-desc">Display the AI-generated dynamic rows at the top or bottom of the grid</span>
+                        </div>
+                        <div class="srow-ctrl">
+                            <select id="ts-dynamicRowPosition" class="sselect">
+                                <option value="bottom">Bottom</option>
+                                <option value="top">Top</option>
+                            </select>
                         </div>
                     </div>
                 </div>
@@ -223,6 +235,15 @@
                             <label class="tog"><input type="checkbox" id="ts-disableTapPictograms"><span class="tog-slider"></span></label>
                         </div>
                     </div>
+                    <div class="srow">
+                        <div class="srow-meta">
+                            <span class="srow-label">Hide Pictogram Label</span>
+                            <span class="srow-desc">When a button has an image, hide the text label below it. Buttons without images always show their label.</span>
+                        </div>
+                        <div class="srow-ctrl">
+                            <label class="tog"><input type="checkbox" id="ts-hidePictogramLabel"><span class="tog-slider"></span></label>
+                        </div>
+                    </div>
                 </div>
                 <div class="sgroup">
                     <div class="sgroup-header"><i class="fas fa-th-large"></i> Grid Action Toolbar</div>
@@ -245,13 +266,22 @@
                             <span id="ts-sentimentApplyAllStatus" style="font-size:0.8rem;color:#6b7280;margin-left:0.75rem;"></span>
                         </div>
                     </div>
+                    <div class="srow">
+                        <div class="srow-meta">
+                            <span class="srow-label">Configure Grid Action Buttons</span>
+                            <span class="srow-desc">Enable or disable each button in the Grid Action Toolbar, and set the display order.</span>
+                        </div>
+                    </div>
+                    <div id="ts-gat-btn-list" style="display:flex; flex-direction:column; gap:6px; padding:0 0 4px;">
+                        <!-- rendered by JS -->
+                    </div>
                 </div>
                 <div class="sgroup">
                     <div class="sgroup-header"><i class="fas fa-grip-horizontal"></i> Action Button Toolbar</div>
                     <div class="srow">
                         <div class="srow-meta">
                             <span class="srow-label">Configure Toolbar Buttons</span>
-                            <span class="srow-desc">Enable or disable each action button, and set the display order. The Location button is disabled by default.</span>
+                            <span class="srow-desc">Enable or disable each action button, and set the display order.</span>
                         </div>
                     </div>
                     <div id="ts-action-btn-list" style="display:flex; flex-direction:column; gap:6px; padding:0 0 4px;">
@@ -318,6 +348,7 @@
                         <button id="saveBoardBtn" class="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700"><i class="fas fa-save mr-1"></i>Save Page</button>
                         <button id="deleteBoardBtn" class="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700"><i class="fas fa-trash mr-1"></i>Delete Page</button>
                         <button id="createNewBoardBtn" class="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"><i class="fas fa-plus mr-1"></i>Create New Page</button>
+                        <button id="searchPagesBtn" class="px-4 py-2 bg-gray-600 text-white rounded-md hover:bg-gray-700"><i class="fas fa-search mr-1"></i>Search Pages</button>
                     </div>
                 </div>
                 <div class="p-4">
@@ -362,16 +393,16 @@
                             <input type="text" id="locPeoplePresent" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g., Mom, teacher, friends">
                         </div>
                         <div>
-                            <label for="locActivity" class="block text-sm font-medium text-gray-700">Activity</label>
-                            <input type="text" id="locActivity" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g., doing homework, playing outside">
+                            <label for="psLocActivity" class="block text-sm font-medium text-gray-700">Activity</label>
+                            <input type="text" id="psLocActivity" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="e.g., doing homework, playing outside">
                         </div>
                         <div>
-                            <label for="locExclusions" class="block text-sm font-medium text-gray-700">Exclusions</label>
-                            <input type="text" id="locExclusions" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="Words or topics to exclude">
+                            <label for="psLocExclusions" class="block text-sm font-medium text-gray-700">Exclusions</label>
+                            <input type="text" id="psLocExclusions" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm" placeholder="Words or topics to exclude">
                         </div>
                         <div>
-                            <label for="locMaxOptions" class="block text-sm font-medium text-gray-700">Max Options</label>
-                            <input type="number" id="locMaxOptions" class="mt-1 block w-32 px-3 py-2 border border-gray-300 rounded-md text-sm" min="10" max="100" placeholder="30">
+                            <label for="psLocMaxOptions" class="block text-sm font-medium text-gray-700">Max Options</label>
+                            <input type="number" id="psLocMaxOptions" class="mt-1 block w-32 px-3 py-2 border border-gray-300 rounded-md text-sm" min="10" max="100" placeholder="30">
                         </div>
                     </div>
                 </div>
@@ -1201,6 +1232,22 @@
         </div>
     </div>
 
+    <!-- Search Pages Modal -->
+    <div id="searchPagesModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center hidden" style="z-index: 7500;">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-lg mx-4" style="max-height:80vh;display:flex;flex-direction:column;">
+            <div class="flex items-center justify-between px-5 py-4 border-b">
+                <h3 class="text-lg font-semibold text-gray-800"><i class="fas fa-search mr-2 text-gray-500"></i>Search Pages</h3>
+                <button id="searchPagesCloseBtn" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
+            </div>
+            <div class="px-5 py-3 border-b">
+                <input id="searchPagesInput" type="text" placeholder="Type a word or phrase…" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-400" autocomplete="off" />
+            </div>
+            <div id="searchPagesResults" class="overflow-y-auto flex-1 px-3 py-2">
+                <p class="text-sm text-gray-400 text-center py-6">Start typing to search all pages.</p>
+            </div>
+        </div>
+    </div>
+
     <script>
         let GRID_ROWS = 7, GRID_COLS = 12;
         let tapWordsRows = 4;
@@ -1241,6 +1288,18 @@
         });
 
         function setupEventListeners() {
+            // Keep dynamic rows max in sync with total rows
+            const tapWordsRowsEl = document.getElementById('ts-tapWordsRows');
+            const tapDynamicRowsEl = document.getElementById('ts-tapDynamicRows');
+            if (tapWordsRowsEl && tapDynamicRowsEl) {
+                tapWordsRowsEl.addEventListener('input', () => {
+                    const total = parseInt(tapWordsRowsEl.value) || 4;
+                    const dynMax = Math.max(1, total - 1);
+                    tapDynamicRowsEl.max = dynMax;
+                    if (parseInt(tapDynamicRowsEl.value) > dynMax) tapDynamicRowsEl.value = dynMax;
+                });
+            }
+
             document.getElementById('selectBoard').addEventListener('change', handleBoardSelected);
             document.getElementById('createNewBoardBtn').addEventListener('click', promptCreateNewBoard);
             document.getElementById('switch-user-button').addEventListener('click', () => {
@@ -2111,16 +2170,16 @@
             const btn = document.getElementById('locGenerateBtn');
             btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating…';
             try {
-                // Build topic string with location context — same format as Bravo Assist
-                let topicParts = [location];
-                if (people) topicParts.push(`with ${people}`);
-                if (activity) topicParts.push(`doing ${activity}`);
-                const topic = topicParts.join(', ');
-
                 const response = await fetch('/api/tap-interface/generate-page-buttons', {
                     method: 'POST',
                     headers: getAuthHeaders(),
-                    body: JSON.stringify({ topic, exclusions, count: maxOptions }),
+                    body: JSON.stringify({
+                        location_name: location,
+                        people_present: people || '',
+                        activity: activity || '',
+                        exclusions,
+                        count: maxOptions,
+                    }),
                 });
                 if (!response.ok) throw new Error(await response.text() || `HTTP ${response.status}`);
                 const data = await response.json();
@@ -2335,9 +2394,9 @@
                 if (isLocation) {
                     document.getElementById('locLocationName').value = currentBoardData.location_name || '';
                     document.getElementById('locPeoplePresent').value = currentBoardData.people_present || '';
-                    document.getElementById('locActivity').value = currentBoardData.activity || '';
-                    document.getElementById('locExclusions').value = currentBoardData.location_exclusions || '';
-                    document.getElementById('locMaxOptions').value = currentBoardData.max_location_options || '';
+                    document.getElementById('psLocActivity').value = currentBoardData.activity || '';
+                    document.getElementById('psLocExclusions').value = currentBoardData.location_exclusions || '';
+                    document.getElementById('psLocMaxOptions').value = currentBoardData.max_location_options || '';
                 }
             }
 
@@ -3606,9 +3665,9 @@
                 fitzgeraldColorCoding: !!(document.getElementById('fitzgeraldColorCoding')?.checked),
                 location_name: isLocationBoard ? (document.getElementById('locLocationName')?.value.trim() || null) : null,
                 people_present: isLocationBoard ? (document.getElementById('locPeoplePresent')?.value.trim() || null) : null,
-                activity: isLocationBoard ? (document.getElementById('locActivity')?.value.trim() || null) : null,
-                location_exclusions: isLocationBoard ? (document.getElementById('locExclusions')?.value.trim() || null) : null,
-                max_location_options: isLocationBoard ? (parseInt(document.getElementById('locMaxOptions')?.value) || null) : null,
+                activity: isLocationBoard ? (document.getElementById('psLocActivity')?.value.trim() || null) : null,
+                location_exclusions: isLocationBoard ? (document.getElementById('psLocExclusions')?.value.trim() || null) : null,
+                max_location_options: isLocationBoard ? (parseInt(document.getElementById('psLocMaxOptions')?.value) || null) : null,
             };
             try {
                 let response;
@@ -5122,11 +5181,64 @@
             { id: 'autoClean', label: 'Auto Clean Speak', enabled: true },
             { id: 'backspace', label: 'Backspace',        enabled: true },
             { id: 'clear',     label: 'Clear Text',       enabled: true },
-            { id: 'preview',   label: 'Preview',          enabled: true },
-            { id: 'pastTense', label: 'Past Tense',       enabled: true },
-            { id: 'plural',    label: 'Plural',           enabled: true },
+            { id: 'mood',      label: 'Mood',             enabled: true },
         ];
         let _actionBtnConfig = ACTION_BTN_DEFAULTS.map(d => ({ ...d }));
+
+        const GAT_BTN_DEFAULTS = [
+            { id: 'preview',   label: 'Preview',          enabled: true },
+            { id: 'past',      label: 'Past',             enabled: true },
+            { id: 'plural',    label: 'Plural',           enabled: true },
+            { id: 'sort',      label: 'Sort',             enabled: true },
+            { id: 'filter',    label: 'Filter',           enabled: true },
+            { id: 'find',      label: 'Find',             enabled: true },
+            { id: 'sentiment', label: 'Positive/Negative', enabled: true },
+            { id: 'phrases',   label: 'Phrases',          enabled: true },
+        ];
+        let _gatBtnConfig = GAT_BTN_DEFAULTS.map(d => ({ ...d }));
+
+        function renderGatBtnList() {
+            const list = document.getElementById('ts-gat-btn-list');
+            if (!list) return;
+            list.innerHTML = '';
+            _gatBtnConfig.forEach((btn, idx) => {
+                const row = document.createElement('div');
+                row.style.cssText = 'display:flex; align-items:center; gap:10px; background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:8px 12px;';
+                row.innerHTML = `
+                    <span style="flex:1; font-size:0.9rem; font-weight:500; color:#374151;">${btn.label}</span>
+                    <label class="tog" title="Enable/disable this button">
+                        <input type="checkbox" class="gb-enabled" data-idx="${idx}" ${btn.enabled ? 'checked' : ''}>
+                        <span class="tog-slider"></span>
+                    </label>
+                    <button class="gb-up" data-idx="${idx}" title="Move up"
+                        style="background:#e5e7eb; border:none; border-radius:4px; padding:3px 7px; cursor:pointer; font-size:0.8rem; ${idx === 0 ? 'opacity:0.3;cursor:default;' : ''}"
+                        ${idx === 0 ? 'disabled' : ''}>▲</button>
+                    <button class="gb-down" data-idx="${idx}" title="Move down"
+                        style="background:#e5e7eb; border:none; border-radius:4px; padding:3px 7px; cursor:pointer; font-size:0.8rem; ${idx === _gatBtnConfig.length - 1 ? 'opacity:0.3;cursor:default;' : ''}"
+                        ${idx === _gatBtnConfig.length - 1 ? 'disabled' : ''}>▼</button>
+                `;
+                row.querySelector('.gb-enabled').addEventListener('change', e => {
+                    _gatBtnConfig[e.target.dataset.idx].enabled = e.target.checked;
+                });
+                const upBtn = row.querySelector('.gb-up');
+                const downBtn = row.querySelector('.gb-down');
+                if (upBtn && !upBtn.disabled) {
+                    upBtn.addEventListener('click', () => {
+                        const i = parseInt(upBtn.dataset.idx);
+                        [_gatBtnConfig[i - 1], _gatBtnConfig[i]] = [_gatBtnConfig[i], _gatBtnConfig[i - 1]];
+                        renderGatBtnList();
+                    });
+                }
+                if (downBtn && !downBtn.disabled) {
+                    downBtn.addEventListener('click', () => {
+                        const i = parseInt(downBtn.dataset.idx);
+                        [_gatBtnConfig[i], _gatBtnConfig[i + 1]] = [_gatBtnConfig[i + 1], _gatBtnConfig[i]];
+                        renderGatBtnList();
+                    });
+                }
+                list.appendChild(row);
+            });
+        }
 
         function renderActionBtnList() {
             const list = document.getElementById('ts-action-btn-list');
@@ -5179,11 +5291,17 @@
                 const el = id => document.getElementById(id);
                 if (el('ts-gridColumnsSlider')) el('ts-gridColumnsSlider').value = s.gridColumns !== undefined ? s.gridColumns : 6;
                 if (el('ts-tapWordsRows'))      el('ts-tapWordsRows').value      = s.tapWordsRows !== undefined ? s.tapWordsRows : 4;
-                if (el('ts-tapDynamicRows'))    el('ts-tapDynamicRows').checked  = parseInt(s.tapDynamicRows) === 1;
+                if (el('ts-tapDynamicRows')) {
+                    const dynMax = Math.max(1, (s.tapWordsRows !== undefined ? s.tapWordsRows : 4) - 1);
+                    el('ts-tapDynamicRows').max   = dynMax;
+                    el('ts-tapDynamicRows').value = Math.min(s.tapDynamicRows !== undefined ? s.tapDynamicRows : 1, dynMax);
+                }
                 if (el('ts-enableSightWords'))  el('ts-enableSightWords').checked = s.enableSightWords !== false;
                 if (el('ts-sightWordGradeLevel')) el('ts-sightWordGradeLevel').value = s.sightWordGradeLevel || 'pre_k';
                 if (el('ts-disableTapPictograms')) el('ts-disableTapPictograms').checked = s.disableTapPictograms || false;
                 if (el('ts-showGridActionToolbar')) el('ts-showGridActionToolbar').checked = s.showGridActionToolbar || false;
+                if (el('ts-hidePictogramLabel')) el('ts-hidePictogramLabel').checked = s.hidePictogramLabel || false;
+                if (el('ts-dynamicRowPosition')) el('ts-dynamicRowPosition').value = s.dynamicRowPosition || 'bottom';
                 const fitzEnabled = s.fitzgeraldColorCodingEnabled || false;
                 if (el('ts-fitzgeraldColorCodingEnabled')) el('ts-fitzgeraldColorCodingEnabled').checked = fitzEnabled;
                 if (el('ts-fitzUpdateRow')) el('ts-fitzUpdateRow').style.display = fitzEnabled ? '' : 'none';
@@ -5194,7 +5312,6 @@
                         const saved = s.actionButtonConfig.find(c => c.id === def.id);
                         return { ...def, enabled: saved ? saved.enabled : def.enabled };
                     });
-                    // Re-order by saved order
                     _actionBtnConfig.sort((a, b) => {
                         const ai = s.actionButtonConfig.findIndex(c => c.id === a.id);
                         const bi = s.actionButtonConfig.findIndex(c => c.id === b.id);
@@ -5205,32 +5322,53 @@
                     });
                 }
                 renderActionBtnList();
+
+                // Load GAT button config
+                if (s.gatButtonConfig && Array.isArray(s.gatButtonConfig)) {
+                    _gatBtnConfig = GAT_BTN_DEFAULTS.map(def => {
+                        const saved = s.gatButtonConfig.find(c => c.id === def.id);
+                        return { ...def, enabled: saved ? saved.enabled : def.enabled };
+                    });
+                    _gatBtnConfig.sort((a, b) => {
+                        const ai = s.gatButtonConfig.findIndex(c => c.id === a.id);
+                        const bi = s.gatButtonConfig.findIndex(c => c.id === b.id);
+                        if (ai === -1 && bi === -1) return 0;
+                        if (ai === -1) return 1;
+                        if (bi === -1) return -1;
+                        return ai - bi;
+                    });
+                }
+                renderGatBtnList();
             } catch (err) {
                 console.error('Failed to load tap settings:', err);
             }
         }
         renderActionBtnList();
+        renderGatBtnList();
 
         if (saveBtn) {
             saveBtn.addEventListener('click', async () => {
                 const el = id => document.getElementById(id);
                 const newGridColumns        = parseInt(el('ts-gridColumnsSlider')?.value) || 6;
                 const newTapWordsRows       = parseInt(el('ts-tapWordsRows')?.value) || 4;
-                const newTapDynamicRows     = el('ts-tapDynamicRows')?.checked ? 1 : 0;
+                const newTapDynamicRows     = Math.max(0, Math.min(newTapWordsRows - 1, parseInt(el('ts-tapDynamicRows')?.value) || 0));
                 const newUseHybridPages     = newTapDynamicRows > 0;
                 const enableSightWords      = el('ts-enableSightWords')?.checked !== false;
                 const sightWordGradeLevel   = el('ts-sightWordGradeLevel')?.value || 'pre_k';
                 const disableTapPictograms        = el('ts-disableTapPictograms')?.checked || false;
                 const fitzgeraldColorCodingEnabled = el('ts-fitzgeraldColorCodingEnabled')?.checked || false;
                 const showGridActionToolbar       = el('ts-showGridActionToolbar')?.checked || false;
+                const hidePictogramLabel          = el('ts-hidePictogramLabel')?.checked || false;
+                const dynamicRowPosition          = el('ts-dynamicRowPosition')?.value || 'bottom';
                 try {
                     saveBtn.disabled = true;
                     saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Saving…';
                     const actionButtonConfig = _actionBtnConfig.map(({ id, enabled }) => ({ id, enabled }));
+                    const gatButtonConfig = _gatBtnConfig.map(({ id, enabled }) => ({ id, enabled }));
                     const resp = await fetch('/api/settings', {
                         method: 'POST',
                         headers: getAuthHeaders(),
-                        body: JSON.stringify({ gridColumns: newGridColumns, tapWordsRows: newTapWordsRows, tapDynamicRows: newTapDynamicRows, useHybridPages: newUseHybridPages, enableSightWords, sightWordGradeLevel, disableTapPictograms, actionButtonConfig, fitzgeraldColorCodingEnabled, showGridActionToolbar }),
+                        body: JSON.stringify({ gridColumns: newGridColumns, tapWordsRows: newTapWordsRows, tapDynamicRows: newTapDynamicRows, useHybridPages: newUseHybridPages, enableSightWords, sightWordGradeLevel, disableTapPictograms, actionButtonConfig, gatButtonConfig, fitzgeraldColorCodingEnabled, showGridActionToolbar, hidePictogramLabel, dynamicRowPosition }),
                     });
                     if (resp.ok) {
                         // Update module-level grid variables
@@ -5459,6 +5597,99 @@
         } else {
             document.addEventListener('adminUserContextReady', loadTapSettings, { once: true });
         }
+
+        // ── Search Pages ─────────────────────────────────────────────────────
+        (function () {
+            const modal = document.getElementById('searchPagesModal');
+            const input = document.getElementById('searchPagesInput');
+            const resultsEl = document.getElementById('searchPagesResults');
+
+            document.getElementById('searchPagesBtn').addEventListener('click', () => {
+                modal.classList.remove('hidden');
+                input.value = '';
+                resultsEl.innerHTML = '<p class="text-sm text-gray-400 text-center py-6">Start typing to search all pages.</p>';
+                setTimeout(() => input.focus(), 50);
+            });
+
+            document.getElementById('searchPagesCloseBtn').addEventListener('click', () => modal.classList.add('hidden'));
+            modal.addEventListener('click', e => { if (e.target === modal) modal.classList.add('hidden'); });
+
+            input.addEventListener('input', () => {
+                const term = input.value.trim().toLowerCase();
+                if (!term) {
+                    resultsEl.innerHTML = '<p class="text-sm text-gray-400 text-center py-6">Start typing to search all pages.</p>';
+                    return;
+                }
+                // Determine page size from current grid settings
+                const staticRows = Math.max(0, tapWordsRows - tapDynamicRows);
+                const pageSize = staticRows * GRID_COLS;
+
+                const hits = [];
+                for (const board of allBoards) {
+                    if (!Array.isArray(board.buttons)) continue;
+                    const boardType = String(board.board_type || '').toLowerCase();
+                    for (const btn of board.buttons) {
+                        if (!btn || !btn.label) continue;
+                        if (!btn.label.toLowerCase().includes(term)) continue;
+                        // Determine which page this button is on
+                        let page = 0;
+                        if (btn.pool_index !== null && btn.pool_index !== undefined && pageSize > 0) {
+                            const pi = Number(btn.pool_index);
+                            if (boardType === 'location') {
+                                page = 1 + Math.floor(pi / pageSize);
+                            } else {
+                                page = Math.floor(pi / pageSize);
+                            }
+                        }
+                        hits.push({ board, btn, page });
+                    }
+                }
+
+                if (!hits.length) {
+                    resultsEl.innerHTML = '<p class="text-sm text-gray-500 text-center py-6">No buttons found matching that term.</p>';
+                    return;
+                }
+
+                resultsEl.innerHTML = '';
+                hits.forEach(({ board, btn, page }) => {
+                    const row = document.createElement('button');
+                    row.type = 'button';
+                    row.className = 'w-full text-left px-3 py-2 rounded-md hover:bg-indigo-50 border border-transparent hover:border-indigo-200 flex flex-col gap-0.5 mb-1';
+                    const pageLabel = page > 0 ? ` (page ${page + 1})` : '';
+                    row.innerHTML = `
+                        <span class="text-xs text-indigo-600 font-semibold">${escapeHtml(board.label || board.id)}</span>
+                        <span class="text-sm text-gray-800">${escapeHtml(btn.label)}${escapeHtml(pageLabel)}</span>`;
+                    row.addEventListener('click', () => {
+                        modal.classList.add('hidden');
+                        // Navigate to board
+                        const sel = document.getElementById('selectBoard');
+                        sel.value = board.id;
+                        adminPageIndex = page;
+                        handleBoardSelected();
+                        // Scroll the grid into view and highlight the button
+                        setTimeout(() => {
+                            const grid = document.getElementById('buttonGrid');
+                            if (grid) grid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            // Find matching button div by label text
+                            const divs = grid ? grid.querySelectorAll('.visual-button.has-content') : [];
+                            for (const d of divs) {
+                                if (d.textContent.trim().toLowerCase().includes(btn.label.toLowerCase())) {
+                                    d.style.outline = '3px solid #6366f1';
+                                    d.style.outlineOffset = '2px';
+                                    setTimeout(() => { d.style.outline = ''; d.style.outlineOffset = ''; }, 2500);
+                                    break;
+                                }
+                            }
+                        }, 300);
+                    });
+                    resultsEl.appendChild(row);
+                });
+            });
+
+            document.addEventListener('keydown', e => {
+                if (e.key === 'Escape' && !modal.classList.contains('hidden')) modal.classList.add('hidden');
+            });
+        })();
     })();
     </script>
 </body>
