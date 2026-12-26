@@ -1013,6 +1013,9 @@
             font-weight: 600;
             color: #1a1a1a;
             cursor: pointer;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
             transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
             
             /* Dynamic shading: Deep drop shadow + crisp inset highlight + subtle bottom bevel */
@@ -18126,7 +18129,7 @@ ${getTapLanguageDirective()}
                 return;
             }
 
-            const text = option.text || '';
+            const text = option.text || option.label || '';
             const displayText = String(option.localized_text || text || '').trim();
             const hasExplicitSpeech = typeof option.speech_text === 'string' && option.speech_text.trim() !== '';
             const isNavigationButton = option.action_type === 'navigate' && !!option.target_board_id;
@@ -18138,6 +18141,7 @@ ${getTapLanguageDirective()}
             const configuredImageUrl = option.image_url || null;
             const isSightWord = isTapSightWord(displayText);
             btn.dataset.label = displayText;
+            if (option.id) btn.dataset.optionId = String(option.id);
 
             const optionIndex = currentWordOptions.findIndex(candidate => candidate === rawOption);
             if (optionIndex >= 0) {
@@ -18552,9 +18556,6 @@ ${getTapLanguageDirective()}
         }
 
         function renderFreestyleOptions(options = [], deferImages = false) {
-            console.log('🚨 RENDER FREESTYLE OPTIONS CALLED - OPTIONS COUNT:', options.length, 'Defer Images:', deferImages);
-            console.log('renderFreestyleOptions called with', options.length, 'options:', options);
-            console.log('freestyleOptions element:', freestyleOptions);
             clearPreviewSelection();
             
             // Store current options for exclusion in Something Else
@@ -21276,6 +21277,324 @@ ${getTapLanguageDirective()}
                 });
             }
             // ── End Location Picker ───────────────────────────────────────────
+
+            // ── Press-and-Hold to Reposition ─────────────────────────────────
+            (function initPressAndHoldReposition() {
+                const HOLD_MS = 3000;
+                let _holdTimer = null;
+                let _holdBtn = null;
+                let _holdRing = null;
+
+                function _isAdminUnlocked() {
+                    const c = document.getElementById('admin-icons');
+                    return c && !c.classList.contains('hidden');
+                }
+
+                function _cancelHold(reason) {
+                    if (_holdTimer) { clearTimeout(_holdTimer); _holdTimer = null; }
+                    if (_holdRing) { _holdRing.remove(); _holdRing = null; }
+                    if (_holdBtn) { _holdBtn.style.outline = ''; _holdBtn = null; }
+                }
+
+                function _startProgressRing(btn) {
+                    _holdRing = document.createElement('div');
+                    _holdRing.style.cssText = `
+                        position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:10;
+                        background: conic-gradient(rgba(255,255,255,0.8) 0%, transparent 0%);
+                        animation: holdProgress ${HOLD_MS}ms linear forwards;
+                    `;
+                    btn.style.position = 'relative';
+                    btn.appendChild(_holdRing);
+                }
+
+                function _injectHoldKeyframe() {
+                    if (document.getElementById('hold-progress-style')) return;
+                    const s = document.createElement('style');
+                    s.id = 'hold-progress-style';
+                    s.textContent = `@keyframes holdProgress { from { background: conic-gradient(rgba(255,255,255,0.7) 0%, transparent 0%); } to { background: conic-gradient(rgba(255,255,255,0.7) 360deg, transparent 360deg); } }`;
+                    document.head.appendChild(s);
+                }
+
+                function _getStaticOptionsForBoard() {
+                    if (!currentCategory) return [];
+                    const opts = currentCategory.board_word_options || [];
+                    return opts.filter(o => o && o.button_type !== 'dynamic' && (o.text || o.label || o.option));
+                }
+
+                function _showPositionPicker(btn) {
+                    const opts = _getStaticOptionsForBoard();
+                    const top10 = opts.slice(0, 10);
+                    const srcLabel = (btn.dataset.label || btn.dataset.localizedLabel || btn.textContent || '').trim();
+                    const srcBtnId = btn.dataset.btnId || btn.dataset.optionId || null;
+                    const srcIndex = opts.findIndex(o => {
+                        if (srcBtnId && o.id && String(o.id) === String(srcBtnId)) return true;
+                        const oText = (o.text || o.label || o.option || '').trim();
+                        const oLocalized = (o.localized_text || '').trim();
+                        return oText === srcLabel || oLocalized === srcLabel;
+                    });
+
+                    const overlay = document.createElement('div');
+                    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;display:flex;align-items:center;justify-content:center;';
+
+                    const modal = document.createElement('div');
+                    modal.style.cssText = 'background:#fff;border-radius:16px;padding:20px;max-width:420px;width:92%;box-shadow:0 20px 60px rgba(0,0,0,0.4);';
+
+                    const title = document.createElement('div');
+                    title.style.cssText = 'font-size:1rem;font-weight:700;color:#1f2937;margin-bottom:4px;';
+                    title.textContent = `Move "${srcLabel}" to position:`;
+
+                    const sub = document.createElement('div');
+                    sub.style.cssText = 'font-size:0.78rem;color:#6b7280;margin-bottom:14px;';
+                    sub.textContent = 'The button will move to page 1. Other buttons will shift to fill the gap.';
+
+                    const grid = document.createElement('div');
+                    grid.style.cssText = 'display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:16px;';
+
+                    top10.forEach((opt, pos) => {
+                        const cell = document.createElement('button');
+                        const lbl = (opt.text || opt.label || opt.option || '').trim();
+                        const isSelf = pos === srcIndex;
+                        cell.style.cssText = `border:2px solid ${isSelf ? '#6366f1' : '#e5e7eb'};border-radius:10px;padding:8px 4px;cursor:${isSelf ? 'default' : 'pointer'};background:${isSelf ? '#eef2ff' : '#f9fafb'};font-size:0.72rem;text-align:center;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;`;
+                        const posNum = document.createElement('span');
+                        posNum.style.cssText = 'font-weight:700;font-size:0.85rem;color:#6366f1;';
+                        posNum.textContent = String(pos + 1);
+                        const posLbl = document.createElement('span');
+                        posLbl.style.cssText = 'color:#374151;word-break:break-word;line-height:1.2;';
+                        posLbl.textContent = lbl;
+                        cell.appendChild(posNum);
+                        cell.appendChild(posLbl);
+                        if (isSelf) {
+                            cell.title = 'Current position';
+                        } else {
+                            cell.addEventListener('click', () => {
+                                overlay.remove();
+                                _doReposition(srcIndex, pos, opts, btn);
+                            });
+                        }
+                        grid.appendChild(cell);
+                    });
+
+                    // Fill remaining slots up to 10 if fewer than 10 options
+                    for (let i = top10.length; i < 10; i++) {
+                        const cell = document.createElement('div');
+                        cell.style.cssText = 'border:2px dashed #e5e7eb;border-radius:10px;min-height:60px;';
+                        grid.appendChild(cell);
+                    }
+
+                    const cancelBtn = document.createElement('button');
+                    cancelBtn.textContent = 'Cancel';
+                    cancelBtn.style.cssText = 'width:100%;padding:10px;border:1px solid #d1d5db;border-radius:8px;background:#f9fafb;color:#374151;font-size:0.9rem;cursor:pointer;';
+                    cancelBtn.addEventListener('click', () => overlay.remove());
+
+                    modal.appendChild(title);
+                    modal.appendChild(sub);
+                    modal.appendChild(grid);
+                    modal.appendChild(cancelBtn);
+                    overlay.appendChild(modal);
+                    overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+                    document.body.appendChild(overlay);
+                }
+
+                async function _doReposition(fromIdx, toIdx, opts, btn) {
+                    if (fromIdx === toIdx || fromIdx < 0) return;
+                    // Reorder: remove from fromIdx, insert at toIdx
+                    const reordered = [...opts];
+                    const [moved] = reordered.splice(fromIdx, 1);
+                    reordered.splice(toIdx, 0, moved);
+                    // Determine if this is a layout board (has row/col coordinates)
+                    const isLayoutBoard = reordered.some(o => o && Number.isFinite(Number(o.row)) && Number.isFinite(Number(o.col)));
+                    const cols = Math.max(1, Number(gridColumns) || 8);
+                    const totalRows = Math.max(1, Number(tapWordsRows) || 1);
+                    const dynRows = (typeof tapDynamicRows !== 'undefined') ? Math.max(0, Number(tapDynamicRows) || 0) : 0;
+                    const staticRows = Math.max(1, totalRows - dynRows);
+                    const maxOnPage = staticRows * cols;
+                    // Reassign pool_index, row, col: on-page buttons get grid coords; overflow buttons get null
+                    reordered.forEach((o, i) => {
+                        o.pool_index = i;
+                        if (isLayoutBoard) {
+                            if (i < maxOnPage) {
+                                o.row = Math.floor(i / cols);
+                                o.col = i % cols;
+                            } else {
+                                o.row = null;
+                                o.col = null;
+                            }
+                        }
+                    });
+                    // Update currentCategory in memory
+                    if (currentCategory) {
+                        currentCategory.board_word_options = reordered;
+                    }
+                    // Persist to server — mirror tap_board_builder saveBoard exactly
+                    const boardId = getCategoryBoardId(currentCategory);
+                    if (boardId) {
+                        try {
+                            const boardData = boardsById[String(boardId).trim()];
+                            if (boardData) {
+                                // Convert reordered board_word_options to TapBoardButton format
+                                // (they may already be TapBoardButton objects, but normalise either way)
+                                const allButtons = reordered.map((opt, i) => ({
+                                    id: opt.id || `btn_${boardId}_${i}`,
+                                    label: opt.text || opt.label || opt.option || '',
+                                    speech_text: opt.speech_text || null,
+                                    row: opt.row !== undefined ? opt.row : null,
+                                    col: opt.col !== undefined ? opt.col : null,
+                                    pool_index: i,
+                                    action_type: opt.action_type || 'announce',
+                                    after_selection: opt.after_selection || null,
+                                    target_board_id: opt.target_board_id || null,
+                                    temporary_navigation: !!opt.temporary_navigation,
+                                    image_url: opt.image_url || null,
+                                    background_color: opt.background_color || '#FFFFFF',
+                                    text_color: opt.text_color || '#000000',
+                                    hidden: !!opt.hidden,
+                                    plural: opt.plural || null,
+                                    past_tense: opt.past_tense || null,
+                                    fitzgeraldColor: opt.fitzgeraldColor || null,
+                                    modifier_trigger_id: opt.modifier_trigger_id || null,
+                                    modifier_variants: opt.modifier_variants || {},
+                                }));
+                                // Mirror saveBoard filter: include on-page (row < staticRows) + overflow (row === null)
+                                const buttonsToSave = allButtons.filter(b =>
+                                    b.row === null || b.row === undefined || Number(b.row) < staticRows
+                                );
+                                // Build saveBoard-style payload (same explicit fields)
+                                const boardType = String(boardData.board_type || 'static').toLowerCase();
+                                const isLocation = boardType === 'location';
+                                const payload = {
+                                    label: boardData.label || '',
+                                    board_type: boardType,
+                                    owner_scope: boardData.owner_scope || 'user',
+                                    hidden: false,
+                                    llm_prompt: boardData.llm_prompt || null,
+                                    prompt_category: boardData.prompt_category || null,
+                                    prompt_topic: boardData.prompt_topic || null,
+                                    prompt_examples: boardData.prompt_examples || null,
+                                    prompt_exclusions: boardData.prompt_exclusions || null,
+                                    static_options: null,
+                                    special_function: null,
+                                    default_columns: boardData.default_columns || 12,
+                                    max_rows: boardData.max_rows || 7,
+                                    buttons: buttonsToSave,
+                                    set_as_home: false,
+                                    created_during_migration: false,
+                                    dynamic_rows: boardData.dynamic_rows !== undefined ? boardData.dynamic_rows : null,
+                                    is_customized: true,
+                                    fitzgeraldColorCoding: !!(boardData.fitzgeraldColorCoding),
+                                    location_name: isLocation ? (boardData.location_name || null) : null,
+                                    people_present: isLocation ? (boardData.people_present || null) : null,
+                                    activity: isLocation ? (boardData.activity || null) : null,
+                                    location_exclusions: isLocation ? (boardData.location_exclusions || null) : null,
+                                    max_location_options: isLocation ? (boardData.max_location_options || null) : null,
+                                };
+                                const resp = await authenticatedFetch(`/api/tap-interface/boards/${boardId}`, {
+                                    method: 'PUT',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify(payload)
+                                });
+                                const result = await resp.json();
+                                if (result && result.board) {
+                                    boardsById[String(boardId).trim()] = result.board;
+                                    if (currentCategory) {
+                                        currentCategory.board_word_options = buildWordOptionsFromBoard(result.board);
+                                    }
+                                }
+                            }
+                        } catch (e) {
+                            console.warn('[Reposition] Failed to save reposition:', e);
+                        }
+                    }
+                    // Unlock admin toolbar and re-render current page
+                    if (typeof unlockToolbar === 'function') unlockToolbar();
+                    if (currentCategory) await selectCategory(currentCategory);
+                }
+
+                function _showMiniPinDialog(onSuccess) {
+                    const overlay = document.createElement('div');
+                    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:10000;display:flex;align-items:center;justify-content:center;';
+                    const box = document.createElement('div');
+                    box.style.cssText = 'background:#fff;border-radius:16px;padding:24px;width:280px;box-shadow:0 20px 60px rgba(0,0,0,0.4);';
+                    box.innerHTML = `
+                        <div style="font-weight:700;font-size:1rem;color:#1f2937;margin-bottom:4px;">Admin PIN Required</div>
+                        <div style="font-size:0.8rem;color:#6b7280;margin-bottom:14px;">Enter your PIN to reposition this button.</div>
+                        <input id="_hold-pin-input" type="password" inputmode="numeric" maxlength="10"
+                            style="width:100%;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:1.1rem;text-align:center;box-sizing:border-box;margin-bottom:8px;"
+                            placeholder="PIN">
+                        <div id="_hold-pin-error" style="color:#dc2626;font-size:0.8rem;margin-bottom:8px;display:none;">Incorrect PIN. Please try again.</div>
+                        <div style="display:flex;gap:8px;">
+                            <button id="_hold-pin-cancel" style="flex:1;padding:10px;border:1px solid #d1d5db;border-radius:8px;background:#f9fafb;color:#374151;cursor:pointer;font-size:0.9rem;">Cancel</button>
+                            <button id="_hold-pin-submit" style="flex:1;padding:10px;border:none;border-radius:8px;background:#6366f1;color:white;cursor:pointer;font-size:0.9rem;font-weight:600;">Unlock</button>
+                        </div>
+                    `;
+                    overlay.appendChild(box);
+                    document.body.appendChild(overlay);
+                    const inp = box.querySelector('#_hold-pin-input');
+                    const err = box.querySelector('#_hold-pin-error');
+                    setTimeout(() => inp.focus(), 50);
+                    box.querySelector('#_hold-pin-cancel').addEventListener('click', () => overlay.remove());
+                    const trySubmit = async () => {
+                        const isValid = await validatePin(inp.value);
+                        if (isValid) {
+                            overlay.remove();
+                            if (typeof unlockToolbar === 'function') unlockToolbar();
+                            onSuccess();
+                        } else {
+                            err.style.display = '';
+                            inp.value = '';
+                            inp.focus();
+                        }
+                    };
+                    box.querySelector('#_hold-pin-submit').addEventListener('click', trySubmit);
+                    inp.addEventListener('keydown', e => { if (e.key === 'Enter') trySubmit(); });
+                }
+
+                async function _onHoldComplete(btn) {
+                    _cancelHold();
+                    if (_isAdminUnlocked()) {
+                        _showPositionPicker(btn);
+                    } else {
+                        _showMiniPinDialog(() => _showPositionPicker(btn));
+                    }
+                }
+
+                _injectHoldKeyframe();
+
+                // Event delegation on the static options container
+                const container = document.getElementById('llmStaticOptions');
+                if (!container) return;
+
+                let _startX = 0, _startY = 0;
+
+                // Use document capture so we catch buttons in any container (llmStaticOptions or freestyleOptions)
+                document.addEventListener('pointerdown', e => {
+                    const btn = e.target.closest('.option-button');
+                    if (!btn) return;
+                    if (btn.dataset.buttonType !== 'static' || btn.classList.contains('empty-state')) return;
+                    // Only trigger inside the main grid options area
+                    const inGrid = btn.closest('#llmStaticOptions, #freestyleOptions');
+                    if (!inGrid) return;
+                    _cancelHold();
+                    _holdBtn = btn;
+                    _startX = e.clientX;
+                    _startY = e.clientY;
+                    _startProgressRing(btn);
+                    _holdTimer = setTimeout(() => _onHoldComplete(btn), HOLD_MS);
+                }, { capture: true });
+
+                document.addEventListener('pointerup',     () => _cancelHold('pointerup'), { capture: true });
+                document.addEventListener('pointercancel', () => _cancelHold('pointercancel'), { capture: true });
+                document.addEventListener('pointermove',   e => {
+                    if (!_holdBtn) return;
+                    const dx = e.clientX - _startX;
+                    const dy = e.clientY - _startY;
+                    if (Math.sqrt(dx * dx + dy * dy) > 20) _cancelHold();
+                }, { capture: true });
+
+                document.addEventListener('contextmenu', e => {
+                    if (_holdTimer) e.preventDefault();
+                }, { capture: true });
+            })();
+            // ── End Press-and-Hold to Reposition ─────────────────────────────
 
             (function initMoodPicker() {
                 const moodBtn = document.getElementById('mood-picker-btn');
