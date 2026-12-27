@@ -6630,15 +6630,22 @@
                 const sortBtn = document.getElementById('gat-sort-btn');
                 if (sortBtn) sortBtn.dataset.active = 'false';
 
-                // Save original board_word_options order before shuffling
-                const opts = currentCategory.board_word_options || [];
+                // If board_word_options is empty, build it from boardsById first
+                // (getEffectiveCategoryConfig skips an empty array and rebuilds from scratch)
+                if (!currentCategory.board_word_options || currentCategory.board_word_options.length === 0) {
+                    const boardId = getCategoryBoardId(currentCategory);
+                    const linkedBoard = boardId ? boardsById[String(boardId).trim()] : null;
+                    currentCategory.board_word_options = buildWordOptionsFromBoard(linkedBoard);
+                }
+
+                // Save original order before shuffling
                 if (!currentCategory._shuffleOriginal) {
-                    currentCategory._shuffleOriginal = [...opts];
+                    currentCategory._shuffleOriginal = [...currentCategory.board_word_options];
                 }
 
                 // Shuffle only static entries; dynamic entries stay at the end
-                const staticOpts = opts.filter(o => o && o.button_type !== 'dynamic');
-                const dynamicOpts = opts.filter(o => o && o.button_type === 'dynamic');
+                const staticOpts = currentCategory.board_word_options.filter(o => o && o.button_type !== 'dynamic');
+                const dynamicOpts = currentCategory.board_word_options.filter(o => o && o.button_type === 'dynamic');
                 for (let i = staticOpts.length - 1; i > 0; i--) {
                     const j = Math.floor(Math.random() * (i + 1));
                     [staticOpts[i], staticOpts[j]] = [staticOpts[j], staticOpts[i]];
