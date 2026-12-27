@@ -723,6 +723,7 @@
         .gat-btn-past    { background: linear-gradient(to bottom, #fb923c, #f97316); }
         .gat-btn-plural  { background: linear-gradient(to bottom, #60a5fa, #3b82f6); }
         .gat-btn-sort    { background: linear-gradient(to bottom, #a78bfa, #8b5cf6); }
+        .gat-btn-shuffle { background: linear-gradient(to bottom, #fbbf24, #d97706); }
         .gat-btn-filter  { background: linear-gradient(to bottom, #34d399, #059669); }
         .gat-btn-find    { background: linear-gradient(to bottom, #22d3ee, #0891b2); }
         .gat-btn-preview  { background: linear-gradient(to bottom, #d1d5db, #9ca3af); color: #374151; }
@@ -1928,6 +1929,11 @@
                 <button class="gat-btn gat-btn-sort" id="gat-sort-btn" title="Sort A–Z" data-active="false">
                     <i class="fas fa-sort-alpha-down gat-icon"></i>
                     <span class="gat-btn-sub">Sort</span>
+                </button>
+                <!-- Shuffle -->
+                <button class="gat-btn gat-btn-shuffle" id="gat-shuffle-btn" title="Shuffle options">
+                    <i class="fas fa-random gat-icon"></i>
+                    <span class="gat-btn-sub">Shuffle</span>
                 </button>
                 <!-- Filter by Letter -->
                 <button class="gat-btn gat-btn-filter" id="gat-filter-btn" title="Filter by letter" data-active="false">
@@ -6387,6 +6393,7 @@
         // Grid Action Toolbar
         // -------------------------------------------------------------------------
         let gatSortAZ = false;
+        let gatShuffle = false;
         let gatFilterLetter = null; // null or 'A'-'Z'
         let gatSentimentFilter = null; // null, 'positive', or 'negative'
         let gatPhrasesOnly = false;
@@ -6396,6 +6403,7 @@
             { id: 'past',      buttonIds: ['gat-past-btn'],                      label: 'Past',             enabled: true },
             { id: 'plural',    buttonIds: ['gat-plural-btn'],                    label: 'Plural',           enabled: true },
             { id: 'sort',      buttonIds: ['gat-sort-btn'],                      label: 'Sort',             enabled: true },
+            { id: 'shuffle',   buttonIds: ['gat-shuffle-btn'],                   label: 'Shuffle',          enabled: true },
             { id: 'filter',    buttonIds: ['gat-filter-btn'],                    label: 'Filter',           enabled: true },
             { id: 'find',      buttonIds: ['gat-find-btn'],                      label: 'Find',             enabled: true },
             { id: 'sentiment', buttonIds: ['gat-positive-btn','gat-negative-btn'], label: 'Positive/Negative', enabled: true },
@@ -6472,12 +6480,19 @@
                     gatSortAZ = !gatSortAZ;
                     sortBtn.dataset.active = String(gatSortAZ);
                     if (gatSortAZ) {
-                        // Reset filter when sorting
+                        // Turn off shuffle and filter when sorting
+                        gatShuffle = false;
+                        const shuffleBtnEl = document.getElementById('gat-shuffle-btn');
+                        if (shuffleBtnEl) shuffleBtnEl.dataset.active = 'false';
                         gatFilterLetter = null;
                         gatUpdateFilterButton();
                     }
                     gatApplyDisplayTransforms();
                 });
+            }
+            const shuffleBtn = document.getElementById('gat-shuffle-btn');
+            if (shuffleBtn) {
+                shuffleBtn.addEventListener('click', () => gatShuffleStatic());
             }
             if (filterBtn) {
                 filterBtn.addEventListener('click', () => gatShowLetterPicker());
@@ -6603,8 +6618,52 @@
             return PRONOUNS.has(first) || GREETINGS.has(first) || VERBS.has(first);
         }
 
+        function gatShuffleStatic() {
+            gatShuffle = !gatShuffle;
+            const shuffleBtn = document.getElementById('gat-shuffle-btn');
+            if (shuffleBtn) shuffleBtn.dataset.active = String(gatShuffle);
+
+            if (!gatShuffle) {
+                // Off — restore original order via the normal transform path
+                gatApplyDisplayTransforms();
+                return;
+            }
+
+            // On — turn off A-Z sort, then shuffle
+            gatSortAZ = false;
+            const sortBtn = document.getElementById('gat-sort-btn');
+            if (sortBtn) sortBtn.dataset.active = 'false';
+
+            const container = document.getElementById('freestyleOptions');
+            if (!container) return;
+
+            const buttons = Array.from(container.querySelectorAll('.option-button, .freestyle-button'))
+                .filter(btn => btn.dataset.buttonType === 'static'
+                    && !btn.dataset.specialButton
+                    && !btn.classList.contains('empty-state'));
+            const emptyBtns = Array.from(container.querySelectorAll('.option-button, .freestyle-button'))
+                .filter(btn => btn.dataset.buttonType === 'static'
+                    && !btn.dataset.specialButton
+                    && btn.classList.contains('empty-state'));
+
+            // Record original order before first shuffle so restore works
+            [...buttons, ...emptyBtns].forEach((btn, i) => {
+                if (!btn.dataset.gatOriginalOrder) btn.dataset.gatOriginalOrder = String(i);
+            });
+
+            // Fisher-Yates shuffle
+            for (let i = buttons.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [buttons[i], buttons[j]] = [buttons[j], buttons[i]];
+            }
+
+            const anchor = Array.from(container.children).find(
+                btn => btn.dataset.buttonType === 'dynamic' || btn.dataset.specialButton
+            ) || null;
+            [...buttons, ...emptyBtns].forEach(btn => anchor ? container.insertBefore(btn, anchor) : container.appendChild(btn));
+        }
+
         function gatApplyDisplayTransforms() {
-            console.log(`[GAT] gatApplyDisplayTransforms called: phrasesOnly=${gatPhrasesOnly} sortAZ=${gatSortAZ}`);
             // Apply sort, letter filter, and sentiment filter to board buttons.
             // Sort and letter filter only affect static buttons.
             // Sentiment filter affects both static and dynamic buttons.
@@ -6662,7 +6721,6 @@
                 });
                 const visible = buttons.filter(b => b.style.visibility !== 'hidden');
                 const hidden = buttons.filter(b => b.style.visibility === 'hidden');
-                console.log(`[GAT sort] phrasesOnly=${gatPhrasesOnly} total=${buttons.length} visible=${visible.length} empty=${emptyBtns.length} anchor=${anchor?.dataset?.specialButton || anchor?.dataset?.buttonType || 'null'} labels:`, visible.slice(0,8).map(b => `"${gatButtonLabel(b)}"`));
                 visible.sort((a, b) => {
                     const labelA = gatButtonLabel(a).toLowerCase();
                     const labelB = gatButtonLabel(b).toLowerCase();
@@ -15881,6 +15939,7 @@ VARIETY RULES:
             }
             // Reset Grid Action Toolbar state on board change
             gatSortAZ = false;
+            gatShuffle = false;
             gatFilterLetter = null;
             gatSentimentFilter = null;
             // gatPhrasesOnly is a global persistent toggle — not reset on page change
@@ -15891,6 +15950,8 @@ VARIETY RULES:
             if (negativeEl) negativeEl.dataset.active = 'false';
             const sortBtnEl = document.getElementById('gat-sort-btn');
             if (sortBtnEl) sortBtnEl.dataset.active = 'false';
+            const shuffleBtnEl = document.getElementById('gat-shuffle-btn');
+            if (shuffleBtnEl) shuffleBtnEl.dataset.active = 'false';
             const phrasesEl = document.getElementById('gat-phrases-btn');
             if (phrasesEl) phrasesEl.dataset.active = String(gatPhrasesOnly);
             if (event && event.target && !temporaryNavigationPending) {
