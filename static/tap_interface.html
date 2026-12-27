@@ -6638,9 +6638,9 @@
                     currentCategory.board_word_options = buildWordOptionsFromBoard(linkedBoard);
                 }
 
-                // Save original order before shuffling
+                // Deep-copy objects before saving so pool_index mutations don't corrupt the original
                 if (!currentCategory._shuffleOriginal) {
-                    currentCategory._shuffleOriginal = [...currentCategory.board_word_options];
+                    currentCategory._shuffleOriginal = currentCategory.board_word_options.map(o => ({ ...o }));
                 }
 
                 // Shuffle only static entries; dynamic entries stay at the end
@@ -6650,6 +6650,13 @@
                     const j = Math.floor(Math.random() * (i + 1));
                     [staticOpts[i], staticOpts[j]] = [staticOpts[j], staticOpts[i]];
                 }
+                // Reassign pool_index to match the new order — resolveHybridBoardButtons sorts
+                // allPoolBtns by pool_index, so without this the shuffle has no effect on display
+                staticOpts.forEach((opt, i) => {
+                    if (opt.pool_index !== null && opt.pool_index !== undefined) {
+                        opt.pool_index = i;
+                    }
+                });
                 currentCategory.board_word_options = [...staticOpts, ...dynamicOpts];
             } else {
                 // Restore original order
