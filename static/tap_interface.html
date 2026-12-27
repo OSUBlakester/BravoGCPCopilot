@@ -6653,12 +6653,7 @@
             }
 
             // Re-render all pages from the start with the new order
-            // (same pattern as phrases toggle — selectCategory resets gatShuffle,
-            //  so restore the visual state after it returns)
-            const targetShuffle = gatShuffle;
             await selectCategory(currentCategory);
-            gatShuffle = targetShuffle;
-            if (shuffleBtn) shuffleBtn.dataset.active = String(gatShuffle);
         }
 
         function gatApplyDisplayTransforms() {
@@ -15935,13 +15930,19 @@ VARIETY RULES:
                 variantMode = null;
                 syncVariantToggleVisualState();
             }
+            const previousBoardId = getCategoryBoardId(currentCategory);
+            const nextBoardId = getCategoryBoardId(category);
+            const isBoardChange = previousBoardId !== nextBoardId;
+
             // Reset Grid Action Toolbar state on board change
             gatSortAZ = false;
-            if (gatShuffle && currentCategory && currentCategory._shuffleOriginal) {
+            // Only restore shuffled board_word_options when actually navigating away —
+            // not when re-rendering the same board (e.g. shuffle re-render, phrases toggle)
+            if (isBoardChange && gatShuffle && currentCategory && currentCategory._shuffleOriginal) {
                 currentCategory.board_word_options = [...currentCategory._shuffleOriginal];
                 delete currentCategory._shuffleOriginal;
             }
-            gatShuffle = false;
+            if (isBoardChange) gatShuffle = false;
             gatFilterLetter = null;
             gatSentimentFilter = null;
             // gatPhrasesOnly is a global persistent toggle — not reset on page change
@@ -15953,14 +15954,12 @@ VARIETY RULES:
             const sortBtnEl = document.getElementById('gat-sort-btn');
             if (sortBtnEl) sortBtnEl.dataset.active = 'false';
             const shuffleBtnEl = document.getElementById('gat-shuffle-btn');
-            if (shuffleBtnEl) shuffleBtnEl.dataset.active = 'false';
+            if (shuffleBtnEl) shuffleBtnEl.dataset.active = String(gatShuffle);
             const phrasesEl = document.getElementById('gat-phrases-btn');
             if (phrasesEl) phrasesEl.dataset.active = String(gatPhrasesOnly);
             if (event && event.target && !temporaryNavigationPending) {
                 clearTemporaryNavigationState('manual category selection');
             }
-            const previousBoardId = getCategoryBoardId(currentCategory);
-            const nextBoardId = getCategoryBoardId(category);
             if (previousBoardId && previousBoardId !== nextBoardId) {
                 clearActiveBoardModifier(previousBoardId);
             }
