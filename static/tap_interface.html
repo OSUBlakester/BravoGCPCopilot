@@ -6492,7 +6492,7 @@
             }
             const shuffleBtn = document.getElementById('gat-shuffle-btn');
             if (shuffleBtn) {
-                shuffleBtn.addEventListener('click', () => gatShuffleStatic());
+                shuffleBtn.addEventListener('click', async () => gatShuffleStatic());
             }
             if (filterBtn) {
                 filterBtn.addEventListener('click', () => gatShowLetterPicker());
@@ -6618,49 +6618,47 @@
             return PRONOUNS.has(first) || GREETINGS.has(first) || VERBS.has(first);
         }
 
-        function gatShuffleStatic() {
+        async function gatShuffleStatic() {
+            if (!currentCategory) return;
             gatShuffle = !gatShuffle;
             const shuffleBtn = document.getElementById('gat-shuffle-btn');
             if (shuffleBtn) shuffleBtn.dataset.active = String(gatShuffle);
 
-            if (!gatShuffle) {
-                // Off — restore original order via the normal transform path
-                gatApplyDisplayTransforms();
-                return;
+            if (gatShuffle) {
+                // Turn off A-Z sort since shuffle is mutually exclusive
+                gatSortAZ = false;
+                const sortBtn = document.getElementById('gat-sort-btn');
+                if (sortBtn) sortBtn.dataset.active = 'false';
+
+                // Save original board_word_options order before shuffling
+                const opts = currentCategory.board_word_options || [];
+                if (!currentCategory._shuffleOriginal) {
+                    currentCategory._shuffleOriginal = [...opts];
+                }
+
+                // Shuffle only static entries; dynamic entries stay at the end
+                const staticOpts = opts.filter(o => o && o.button_type !== 'dynamic');
+                const dynamicOpts = opts.filter(o => o && o.button_type === 'dynamic');
+                for (let i = staticOpts.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [staticOpts[i], staticOpts[j]] = [staticOpts[j], staticOpts[i]];
+                }
+                currentCategory.board_word_options = [...staticOpts, ...dynamicOpts];
+            } else {
+                // Restore original order
+                if (currentCategory._shuffleOriginal) {
+                    currentCategory.board_word_options = [...currentCategory._shuffleOriginal];
+                    delete currentCategory._shuffleOriginal;
+                }
             }
 
-            // On — turn off A-Z sort, then shuffle
-            gatSortAZ = false;
-            const sortBtn = document.getElementById('gat-sort-btn');
-            if (sortBtn) sortBtn.dataset.active = 'false';
-
-            const container = document.getElementById('freestyleOptions');
-            if (!container) return;
-
-            const buttons = Array.from(container.querySelectorAll('.option-button, .freestyle-button'))
-                .filter(btn => btn.dataset.buttonType === 'static'
-                    && !btn.dataset.specialButton
-                    && !btn.classList.contains('empty-state'));
-            const emptyBtns = Array.from(container.querySelectorAll('.option-button, .freestyle-button'))
-                .filter(btn => btn.dataset.buttonType === 'static'
-                    && !btn.dataset.specialButton
-                    && btn.classList.contains('empty-state'));
-
-            // Record original order before first shuffle so restore works
-            [...buttons, ...emptyBtns].forEach((btn, i) => {
-                if (!btn.dataset.gatOriginalOrder) btn.dataset.gatOriginalOrder = String(i);
-            });
-
-            // Fisher-Yates shuffle
-            for (let i = buttons.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [buttons[i], buttons[j]] = [buttons[j], buttons[i]];
-            }
-
-            const anchor = Array.from(container.children).find(
-                btn => btn.dataset.buttonType === 'dynamic' || btn.dataset.specialButton
-            ) || null;
-            [...buttons, ...emptyBtns].forEach(btn => anchor ? container.insertBefore(btn, anchor) : container.appendChild(btn));
+            // Re-render all pages from the start with the new order
+            // (same pattern as phrases toggle — selectCategory resets gatShuffle,
+            //  so restore the visual state after it returns)
+            const targetShuffle = gatShuffle;
+            await selectCategory(currentCategory);
+            gatShuffle = targetShuffle;
+            if (shuffleBtn) shuffleBtn.dataset.active = String(gatShuffle);
         }
 
         function gatApplyDisplayTransforms() {
@@ -15939,6 +15937,10 @@ VARIETY RULES:
             }
             // Reset Grid Action Toolbar state on board change
             gatSortAZ = false;
+            if (gatShuffle && currentCategory && currentCategory._shuffleOriginal) {
+                currentCategory.board_word_options = [...currentCategory._shuffleOriginal];
+                delete currentCategory._shuffleOriginal;
+            }
             gatShuffle = false;
             gatFilterLetter = null;
             gatSentimentFilter = null;
