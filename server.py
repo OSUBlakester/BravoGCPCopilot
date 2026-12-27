@@ -12312,6 +12312,51 @@ async def save_chat_history(account_id: str, aac_user_id: str, history: List[Dic
         items=history # Save all items to the subcollection
     )
 
+async def append_chat_history_entry(account_id: str, aac_user_id: str, entry: Dict) -> bool:
+    """
+    Write a single new entry to chat_history (1 write), then trim oldest if over limit.
+    Far cheaper than delete-all + rewrite-all on every tap.
+    """
+    global firestore_db
+    if not firestore_db:
+        return False
+    full_path = f"{FIRESTORE_ACCOUNTS_COLLECTION}/{account_id}/{FIRESTORE_ACCOUNT_USERS_SUBCOLLECTION}/{aac_user_id}/chat_history"
+    collection_ref = firestore_db.collection(full_path)
+    try:
+        doc_id = entry.get('id') or str(uuid.uuid4())
+        await asyncio.to_thread(collection_ref.document(doc_id).set, entry)
+
+        # Trim oldest entries only when we're over the limit
+        all_docs = list(await asyncio.to_thread(collection_ref.stream))
+        if len(all_docs) > MAX_CHAT_HISTORY:
+            sorted_docs = sorted(
+                all_docs,
+                key=lambda d: (d.to_dict() or {}).get('timestamp', '')
+            )
+            for doc in sorted_docs[:len(sorted_docs) - MAX_CHAT_HISTORY]:
+                await asyncio.to_thread(doc.reference.delete)
+        return True
+    except Exception as e:
+        logging.error(f"Error appending chat history entry: {e}", exc_info=True)
+        return False
+
+async def update_chat_history_entry(account_id: str, aac_user_id: str, entry_id: str, updates: Dict) -> bool:
+    """
+    Update a single chat history document by ID (1 write).
+    Used by background metadata classification instead of rewriting the entire collection.
+    """
+    global firestore_db
+    if not firestore_db:
+        return False
+    full_path = f"{FIRESTORE_ACCOUNTS_COLLECTION}/{account_id}/{FIRESTORE_ACCOUNT_USERS_SUBCOLLECTION}/{aac_user_id}/chat_history"
+    collection_ref = firestore_db.collection(full_path)
+    try:
+        await asyncio.to_thread(collection_ref.document(entry_id).update, updates)
+        return True
+    except Exception as e:
+        logging.error(f"Error updating chat history entry {entry_id}: {e}", exc_info=True)
+        return False
+
 # --- Chat-Derived Narrative Load/Save ---
 async def load_chat_derived_narrative(account_id: str, aac_user_id: str) -> Dict:
     """Load the AI-extracted narrative from chat history"""
@@ -14560,46 +14605,40 @@ async def record_chat_history_endpoint(payload: ChatHistoryPayload, current_ids:
         if _entry_location:
             log_entry["location"] = _entry_location
 
-        # Load and save immediately
-        history = await load_chat_history(account_id, aac_user_id)
-        history.append(log_entry)
-        if len(history) > MAX_CHAT_HISTORY: 
-            history = history[-MAX_CHAT_HISTORY:]
-        await save_chat_history(account_id, aac_user_id, history)
-        
+        # Write only the new entry — no delete-all + rewrite-all
+        await append_chat_history_entry(account_id, aac_user_id, log_entry)
+
         logging.info(f"Chat history saved immediately for {account_id}/{aac_user_id}")
-        
+
         # Now process metadata in background (non-blocking)
         async def process_metadata_async():
             try:
-                # Reload history to get latest
+                # Load full history once for repetition check (N reads, unavoidable)
                 history = await load_chat_history(account_id, aac_user_id)
-                
-                # Find our entry
-                for entry in reversed(history):
-                    if entry.get("id") == log_entry["id"]:
-                        # Classify the message
-                        message_type = classify_message_type(response)
-                        message_category = classify_message_category(response, message_type)
-                        is_repetition, similar_id = check_message_repetition(response, history[:-1], days=1)  # Exclude current entry
-                        
-                        # Update metadata
-                        entry["metadata"].update({
-                            "type": message_type,
-                            "category": message_category,
-                            "is_repetition": is_repetition,
-                            "similar_to": similar_id
-                        })
-                        
-                        # Update chat-derived narrative for greetings.
-                        # A40: only canonical greeting forms are stored, not verbatim utterances.
-                        if message_type == "greeting":
-                            await _update_recent_greetings(account_id, aac_user_id, response, timestamp)
 
-                        break
+                # Classify the message
+                message_type = classify_message_type(response)
+                message_category = classify_message_category(response, message_type)
+                other_entries = [e for e in history if e.get("id") != log_entry["id"]]
+                is_repetition, similar_id = check_message_repetition(response, other_entries, days=1)
 
-                # Save updated history with metadata
-                await save_chat_history(account_id, aac_user_id, history)
+                # Update only the single document — 1 write instead of rewriting all N
+                await update_chat_history_entry(account_id, aac_user_id, log_entry["id"], {
+                    "metadata": {
+                        "type": message_type,
+                        "category": message_category,
+                        "is_repetition": is_repetition,
+                        "similar_to": similar_id,
+                        "extracted_info": {},
+                        "age_days": 0
+                    }
+                })
+
+                # Update chat-derived narrative for greetings.
+                # A40: only canonical greeting forms are stored, not verbatim utterances.
+                if message_type == "greeting":
+                    await _update_recent_greetings(account_id, aac_user_id, response, timestamp)
+
                 logging.info(f"Chat history metadata processed for {account_id}/{aac_user_id}")
 
                 # A7: extract preference from the AAC user's utterance if learning is enabled
@@ -30929,9 +30968,10 @@ async def list_tap_boards(
                 continue
             pool_backfilled = True
             max_on_page = static_rows * grid_cols
-            # Skip if the board has any manually placed custom buttons (no pool_index, but has
-            # row/col assigned). This means the admin has customized the board and we must not
-            # overwrite their work with the auto-generated pool.
+            # Skip if the board has been manually customized (is_customized flag set, or has
+            # manually placed buttons with no pool_index but assigned row/col).
+            if board.get('is_customized'):
+                continue
             has_custom_placed = any(
                 isinstance(b, dict) and b.get('pool_index') is None and b.get('row') is not None
                 for b in existing_btns

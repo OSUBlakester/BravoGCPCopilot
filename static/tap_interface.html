@@ -19147,8 +19147,6 @@ ${getTapLanguageDirective()}
                 buildSpace.value = text;
             }
 
-            console.log('🎯 Recording chat history for tap selection:', text.trim());
-            // Record chat history for user selections
             recordChatHistory(questionContext, text.trim()).catch(error => {
                 console.error('Failed to record chat history for tap selection:', error);
             });
@@ -19294,24 +19292,18 @@ ${getTapLanguageDirective()}
 
         // Chat History Recording (same as gridpage)
         async function recordChatHistory(question, response) {
-            console.log('🎯 recordChatHistory called with:', { question, response });
             try {
-                console.log('🎯 Making authenticated fetch call...');
                 const recorded = await authenticatedFetch('/record_chat_history', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ question, response })
                 });
-                console.log('🎯 Response received, status:', recorded.status);
                 if (!recorded.ok) {
                     const errorText = await recorded.text();
-                    console.error('❌ Chat history server error:', recorded.status, errorText);
                     throw new Error(`HTTP error! status: ${recorded.status} - ${errorText}`);
                 }
-                const responseData = await recorded.json();
-                console.log('✅ Chat history recorded successfully:', responseData);
             } catch (error) {
-                console.error('❌ Error recording chat history:', error);
+                console.error('Error recording chat history:', error);
             }
         }
         
