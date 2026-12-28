@@ -544,14 +544,15 @@ RULES:
         summary_words = filtered[:3]
         return " ".join(summary_words)
     
-    async def update_joke(self, joke_id: str, text: Optional[str] = None, 
-                         tags: Optional[List[str]] = None, 
+    async def update_joke(self, joke_id: str, text: Optional[str] = None,
+                         tags: Optional[List[str]] = None,
                          enabled: Optional[bool] = None,
-                         summary: Optional[str] = None) -> Dict[str, Any]:
-        """Update a joke's text, tags, summary, or status."""
+                         summary: Optional[str] = None,
+                         image_url: Optional[str] = None) -> Dict[str, Any]:
+        """Update a joke's text, tags, summary, status, or image."""
         try:
             updates = {"updatedAt": datetime.utcnow()}
-            
+
             if text:
                 updates["text"] = text.strip()
             if tags is not None:
@@ -560,12 +561,14 @@ RULES:
                 updates["enabled"] = enabled
             if summary is not None:
                 updates["summary"] = summary.strip()
-            
+            if image_url is not None:
+                updates["image_url"] = image_url.strip() if image_url.strip() else None
+
             def _update_doc():
                 self.db.collection(self.collection).document(joke_id).update(updates)
-            
+
             await asyncio.to_thread(_update_doc)
-            
+
             return {"success": True, "joke_id": joke_id}
         except Exception as e:
             logging.error(f"Error updating joke: {e}")

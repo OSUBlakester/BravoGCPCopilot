@@ -9558,7 +9558,7 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
                                 'after_selection': 'do_nothing',
                                 'background_color': '#FFFFFF',
                                 'text_color': '#000000',
-                                'image_url': None,
+                                'image_url': (joke.get('image_url') or None),
                                 'sentiment': 'positive',
                             })
                         if joke_buttons:
@@ -18409,6 +18409,7 @@ class UpdateJokeRequest(BaseModel):
     tags: Optional[List[str]] = Field(None, description="Updated tags")
     enabled: Optional[bool] = Field(None, description="Enable/disable joke")
     summary: Optional[str] = Field(None, description="Updated joke summary (5 words or less)")
+    image_url: Optional[str] = Field(None, description="Image URL for the joke button")
 
 class ImportJokesRequest(BaseModel):
     csv_content: str = Field(..., description="CSV content: one joke per line or 'joke text,tag1,tag2'")
@@ -20309,7 +20310,8 @@ async def update_joke_endpoint(
             text=request.text,
             tags=request.tags,
             enabled=request.enabled,
-            summary=request.summary
+            summary=request.summary,
+            image_url=request.image_url,
         )
         return JSONResponse(content=result)
     except Exception as e:
@@ -25810,7 +25812,8 @@ async def _assign_images_to_tap_config(
 
         backfill_changed = False
 
-        # Populate the Jokes board from Firestore if it has no buttons yet
+        # Populate the Jokes board from Firestore if it has no buttons yet.
+        # Also refresh image_url on existing joke buttons that are missing one.
         for board in (fresh_config.get('boards') or []):
             if not isinstance(board, dict):
                 continue
@@ -25819,7 +25822,8 @@ async def _assign_images_to_tap_config(
                 continue
             existing_btns = [b for b in (board.get('buttons') or []) if isinstance(b, dict)]
             if existing_btns:
-                continue  # already populated
+                # Already populated — joke_labels collection below handles image refresh.
+                continue
             try:
                 jokes = await jokes_db.get_all_jokes(include_disabled=False)
                 max_on_page = static_rows * grid_cols
@@ -25843,7 +25847,7 @@ async def _assign_images_to_tap_config(
                         'after_selection': 'do_nothing',
                         'background_color': '#FFFFFF',
                         'text_color': '#000000',
-                        'image_url': None,
+                        'image_url': (joke.get('image_url') or None),
                         'sentiment': 'positive',
                     })
                 if joke_buttons:
@@ -25904,16 +25908,24 @@ async def _assign_images_to_tap_config(
         # Buttons that already have an image_url are left untouched — re-querying
         # Firestore for thousands of existing images is the main source of the
         # 50-90 second lookup_remaining delay on profiles with many non-pool boards.
+        # Joke board labels are collected separately: they are always looked up via
+        # _lookup_images_for_labels (not gated by skip_remaining_lookup) because
+        # each joke image is stored in aac_images by subconcept matching the joke summary.
         all_labels: List[str] = []
+        joke_labels: List[str] = []
         for board in (fresh_config.get('boards') or []):
             if not isinstance(board, dict):
                 continue
+            is_jokes_board = _pool_key(str(board.get('prompt_category') or '')) == 'jokes'
             for btn in (board.get('buttons') or []):
                 if not isinstance(btn, dict):
                     continue
                 lbl = str(btn.get('label') or '').strip()
                 if lbl and not btn.get('image_url'):
-                    all_labels.append(lbl)
+                    if is_jokes_board:
+                        joke_labels.append(lbl)
+                    else:
+                        all_labels.append(lbl)
 
         # Collect boards_menu labels separately so we can apply the static index without
         # running Firestore queries for AI-generated / category-name labels that aren't
@@ -25931,16 +25943,16 @@ async def _assign_images_to_tap_config(
 
         _walk_menu_labels(fresh_config.get('boards_menu') or [])
 
-        stats["labels_found"] = len(all_labels) + len(menu_labels)
+        stats["labels_found"] = len(all_labels) + len(joke_labels) + len(menu_labels)
         stats["backfill_changed"] = backfill_changed
         _t2 = _elapsed("backfill+collect_labels", _t1)
 
         logging.info(
             f"_assign_images_to_tap_config [{account_id}/{aac_user_id}] "
             f"boards={len(fresh_config.get('boards') or [])} all_labels={len(all_labels)} "
-            f"menu_labels={len(menu_labels)} backfill_changed={backfill_changed}"
+            f"joke_labels={len(joke_labels)} menu_labels={len(menu_labels)} backfill_changed={backfill_changed}"
         )
-        if not all_labels and not menu_labels and not backfill_changed:
+        if not all_labels and not joke_labels and not menu_labels and not backfill_changed:
             return stats
 
         label_to_url: Dict[str, str] = {}
@@ -25971,6 +25983,21 @@ async def _assign_images_to_tap_config(
                 f"_assign_images: skipping Firestore lookup for {len(remaining_board_labels)} "
                 f"remaining labels (skip_remaining_lookup=True) [{account_id}/{aac_user_id}]"
             )
+
+        # --- Joke board labels — always looked up regardless of skip_remaining_lookup ---
+        # Joke images are in aac_images keyed by subconcept (== joke summary), so
+        # _lookup_images_for_labels will find them. This lookup is exempt from
+        # skip_remaining_lookup because joke labels are finite (~600) and always resolvable.
+        if joke_labels:
+            joke_extra = await _lookup_images_for_labels(
+                list(set(joke_labels)), mascot, account_id, aac_user_id, source="tap_config_jokes"
+            )
+            label_to_url.update(joke_extra)
+            logging.info(
+                f"_assign_images [{account_id}/{aac_user_id}] "
+                f"joke images resolved: {len(joke_extra)}/{len(set(joke_labels))}"
+            )
+
         _elapsed("lookup_remaining", _t3)
         _sample_url = next(iter(label_to_url.values()), None)
         logging.info(
@@ -30955,7 +30982,41 @@ async def list_tap_boards(
         static_rows           = max(0, tap_words_rows - tap_dynamic_rows)
         default_action        = 'use_ai' if settings.get('useBravoBuild') else (str(settings.get('defaultButtonAction') or 'do_nothing').strip() or 'do_nothing')
         _fitz_enabled_backfill = bool(settings.get('fitzgeraldColorCodingEnabled', False))
-        pool_backfilled       = False
+        # Refresh joke button image_urls via aac_images lookup.
+        # Joke images are stored in aac_images with subconcept == joke summary.
+        # Runs only when any joke button is missing image_url (one-time self-heal).
+        pool_backfilled = False
+        for board in (config_data.get('boards') or []):
+            if not isinstance(board, dict):
+                continue
+            if _pool_key(str(board.get('prompt_category') or '')) != 'jokes':
+                continue
+            joke_btns = [b for b in (board.get('buttons') or []) if isinstance(b, dict)]
+            if not joke_btns:
+                continue
+            missing_btns = [b for b in joke_btns if not b.get('image_url')]
+            if not missing_btns:
+                continue
+            try:
+                mascot_setting = settings.get('mascot', '')
+                missing_labels = list({str(b.get('label') or '').strip() for b in missing_btns if b.get('label')})
+                if missing_labels:
+                    joke_url_map = await _lookup_images_for_labels(
+                        missing_labels, mascot_setting, account_id, aac_user_id, source="jokes_refresh"
+                    )
+                    for btn in missing_btns:
+                        lbl = str(btn.get('label') or '').strip()
+                        img = joke_url_map.get(lbl)
+                        if img:
+                            btn['image_url'] = img
+                            pool_backfilled = True
+                    logging.info(
+                        f"Jokes image refresh: resolved {sum(1 for b in missing_btns if b.get('image_url'))}"
+                        f"/{len(missing_btns)} missing for {account_id}/{aac_user_id}"
+                    )
+            except Exception as _je:
+                logging.warning(f"Could not refresh joke button images: {_je}")
+
         for board in (config_data.get('boards') or []):
             if not isinstance(board, dict) or board.get('board_type') != 'static':
                 continue
@@ -37703,7 +37764,7 @@ async def add_missing_defaults(
                             'after_selection': 'do_nothing',
                             'background_color': '#FFFFFF',
                             'text_color': '#000000',
-                            'image_url': None,
+                            'image_url': (joke.get('image_url') or None),
                             'sentiment': 'positive',
                         })
                     new_board['buttons'] = joke_buttons
