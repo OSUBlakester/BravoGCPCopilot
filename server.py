@@ -9558,7 +9558,7 @@ async def save_settings_endpoint(settings_update: SettingsModel, current_ids: An
                                 'after_selection': 'do_nothing',
                                 'background_color': '#FFFFFF',
                                 'text_color': '#000000',
-                                'image_url': None,
+                                'image_url': (joke.get('image_url') or None),
                                 'sentiment': 'positive',
                             })
                         if joke_buttons:
@@ -25843,7 +25843,7 @@ async def _assign_images_to_tap_config(
                         'after_selection': 'do_nothing',
                         'background_color': '#FFFFFF',
                         'text_color': '#000000',
-                        'image_url': None,
+                        'image_url': (joke.get('image_url') or None),
                         'sentiment': 'positive',
                     })
                 if joke_buttons:
@@ -37703,7 +37703,7 @@ async def add_missing_defaults(
                             'after_selection': 'do_nothing',
                             'background_color': '#FFFFFF',
                             'text_color': '#000000',
-                            'image_url': None,
+                            'image_url': (joke.get('image_url') or None),
                             'sentiment': 'positive',
                         })
                     new_board['buttons'] = joke_buttons
