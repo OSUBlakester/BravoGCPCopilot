@@ -26662,7 +26662,19 @@ async def batch_symbol_search(
             stale_keys = [k for k, v in _batch_search_cache.items() if v[1] <= now_ts2]
             for k in stale_keys:
                 del _batch_search_cache[k]
-        
+
+        # Log unresolved terms (from uncached_items only — cached misses are already logged).
+        # Fire-and-forget so the response isn't delayed.
+        unresolved = [item_rec["text"] for item_rec in uncached_items if not results.get(item_rec["text"])]
+        if unresolved:
+            async def _log_unresolved(terms):
+                for term in terms:
+                    try:
+                        await log_missing_image(term)
+                    except Exception:
+                        pass
+            asyncio.create_task(_log_unresolved(unresolved))
+
         logging.info(f"🔍 BATCH SEARCH: Completed - {len(results)} results ({len(cached_results)} from cache, {len(uncached_items)} from Firestore)")
         logging.info(f"🔍 BATCH SEARCH: Results summary: {list(results.keys())[:10]}")
         return JSONResponse(content={"results": results})
