@@ -14932,6 +14932,14 @@ VARIETY RULES:
                             }
                         }
                     }
+                    // Fire-and-forget: send full phrase texts to batch-search so the server
+                    // logs any phrases without dedicated phrase-level images to missing_images.
+                    // Use the exact-match endpoint so keyword fallbacks don't suppress logging.
+                    authenticatedFetch('/api/symbols/log-missing-phrases', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ phrases: missingEntries.map(e => e.text) })
+                    }).catch(() => {});
                 }
             }
             
@@ -15096,6 +15104,26 @@ VARIETY RULES:
                         });
                         if (targetBtn) applyImageToButton(targetBtn, imageUrl, resultText);
                     }
+                }
+
+                // Fire-and-forget: log multi-word phrases without dedicated images to missing_images.
+                // Phrases with keyword-matched images hit P3 cache and never reach the server,
+                // so we send them directly here using a raw fetch to avoid caching null results.
+                const phraseTextsToLog = [];
+                for (const btn of buttons) {
+                    if (btn.dataset.specialButton) continue;
+                    const optIdx = Number(btn.dataset.optionIndex);
+                    if (Number.isNaN(optIdx) || optIdx < 0 || optIdx >= options.length) continue;
+                    const opt = options[optIdx];
+                    const t = String(typeof opt === 'object' ? (opt.text || opt.option) : opt).trim();
+                    if (t && t.includes(' ')) phraseTextsToLog.push(t);
+                }
+                if (phraseTextsToLog.length > 0) {
+                    authenticatedFetch('/api/symbols/log-missing-phrases', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ phrases: phraseTextsToLog })
+                    }).catch(() => {});
                 }
             }
             
@@ -16842,9 +16870,11 @@ ${getTapLanguageDirective()}
             
             // Use DocumentFragment for better performance (batch DOM updates)
             const fragment = document.createDocumentFragment();
-            
+
             // Fill up to LLMOptions AI options, then add Something Else as an extra slot
             const maxPhraseOptions = LLMOptions;
+            // Collect phrase speech texts for background missing_images logging.
+            const _phraseSpeechTextsForLog = [];
 
             // Iterate over AI options plus one extra slot for Something Else
             for (let i = 0; i < actualOptionsCount; i++) {
@@ -16915,6 +16945,7 @@ ${getTapLanguageDirective()}
                     
                     // Add Firestore image support (like gridpage) - skip for sight words and when deferring
                     if (!isSightWord && !deferImages) {
+                        if (speechText) _phraseSpeechTextsForLog.push(speechText);
                         console.log(`🔍 Attempting image load for phrase: "${speechText}"`);
                         const phraseKeywords = buildPhraseImageKeywords(
                             speechText,
@@ -17152,6 +17183,15 @@ ${getTapLanguageDirective()}
             
             // Batch append all buttons at once for better performance
             llmStaticOptions.appendChild(fragment);
+
+            // Fire-and-forget: use exact-match endpoint so keyword fallbacks don't suppress logging.
+            if (!deferImages && _phraseSpeechTextsForLog.length > 0) {
+                authenticatedFetch('/api/symbols/log-missing-phrases', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ phrases: _phraseSpeechTextsForLog })
+                }).catch(() => {});
+            }
         }
 
         // Check if word list contains UI-technical words that shouldn't be initial suggestions

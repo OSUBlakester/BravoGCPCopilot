@@ -26687,6 +26687,39 @@ async def batch_symbol_search(
         )
 
 
+@app.post("/api/symbols/log-missing-phrases")
+async def log_missing_phrases_endpoint(
+    request: Request,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """
+    Checks whether each submitted phrase has a dedicated exact-subconcept image in
+    aac_images and logs any that don't to the missing_images collection.
+    Uses exact-match only (no keyword expansion) so single-keyword fallbacks don't
+    suppress the log entry.  Returns 204 — callers fire-and-forget.
+    """
+    try:
+        data = await request.json()
+        phrases = [str(p).strip() for p in (data.get("phrases") or []) if str(p).strip()]
+        if not phrases:
+            return Response(status_code=204)
+
+        images_ref = firestore_db.collection("aac_images")
+        for phrase in phrases:
+            phrase_lower = phrase.lower()
+            # Exact subconcept lookup — no keyword splitting.
+            docs = await asyncio.to_thread(
+                lambda q=images_ref.where("subconcept", "==", phrase_lower).limit(1): list(q.stream())
+            )
+            if not docs:
+                asyncio.create_task(log_missing_image(phrase))
+
+        return Response(status_code=204)
+    except Exception as e:
+        logging.error(f"Error in log_missing_phrases: {e}")
+        return Response(status_code=204)
+
+
 @app.get("/api/symbols/library-download")
 async def download_image_library(
     current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
