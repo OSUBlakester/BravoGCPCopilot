@@ -7886,15 +7886,18 @@
             }
             let dynamicWords = [];
             try {
-                if (activeCategory && isConfiguredHomeCategory(activeCategory) && !(activeCategory.words_prompt || activeCategory.llm_prompt)) {
+                if (activeCategory && isConfiguredHomeCategory(activeCategory) && !(activeCategory.words_prompt || activeCategory.llm_prompt) && !gatPhrasesOnly) {
                     // Home board should always use default general conversation-starter words
+                    // (skipped when Phrases mode is on so we get summaries alongside phrases)
                     if (currentSpeech) {
                         dynamicWords = await generateWordsBasedOnSpeechHistory(currentSpeech, llmRequestCount, llmExcludedWords);
                     } else {
                         dynamicWords = await generateDefaultHomeStarterWords(llmRequestCount, llmExcludedWords);
                     }
-                } else if (activeCategory && !shouldUseDefaultHomeStarterWords(activeCategory)) {
-                    // Use the board's specific category and LLM prompt
+                } else if (activeCategory && (!shouldUseDefaultHomeStarterWords(activeCategory) || gatPhrasesOnly)) {
+                    // Use the board's specific category and LLM prompt.
+                    // Also route through here when Phrases mode is on (even for the home board)
+                    // so the LLM generates summaries alongside each phrase.
                     const categoryName = activeCategory.prompt_category || activeCategory.label || 'general';
                     let wordsPrompt = activeCategory.words_prompt || activeCategory.llm_prompt || null;
 
@@ -7972,10 +7975,12 @@
                 for (let col = 0; col < cols; col++) {
                     const wordOpt = dynamicWords[idx++];
                     if (wordOpt && wordOpt.text) {
+                        const dynSummary = (wordOpt.summary && !SummaryOff) ? wordOpt.summary : null;
+                        if (gatPhrasesOnly) console.log(`[DynBtn] text="${wordOpt.text}" summary="${wordOpt.summary}" dynSummary="${dynSummary}" SummaryOff=${SummaryOff}`);
                         dynamicButtons.push({
                             id: `btn_hybrid_${r}_${col}_${ts_base}_${idx}`,
                             text: wordOpt.text,
-                            label: wordOpt.text,
+                            label: dynSummary || wordOpt.text,
                             row: r,
                             col: col,
                             speech_text: wordOpt.text,
@@ -7983,7 +7988,8 @@
                             after_selection: defaultButtonAction,
                             target_board_id: null,
                             image_url: wordOpt.image_url || null,
-                            button_type: 'dynamic'
+                            button_type: 'dynamic',
+                            ...(wordOpt.summary ? { summary: wordOpt.summary } : {})
                         });
                     }
                 }
@@ -15102,7 +15108,14 @@ VARIETY RULES:
                             if (window.customImageTermIndex && window.customImageTermIndex.has(nt)) return false;
                             return nt === String(resultText).toLowerCase().trim();
                         });
-                        if (targetBtn) applyImageToButton(targetBtn, imageUrl, resultText);
+                        if (targetBtn) {
+                            const tgtOptIdx = Number(targetBtn.dataset.optionIndex);
+                            const tgtOpt = (!Number.isNaN(tgtOptIdx) && tgtOptIdx >= 0 && tgtOptIdx < options.length) ? options[tgtOptIdx] : null;
+                            const tgtIsDynamic = tgtOpt && typeof tgtOpt === 'object' && tgtOpt.button_type === 'dynamic';
+                            const tgtDisplayLabel = (tgtIsDynamic && !SummaryOff && tgtOpt.label && tgtOpt.label !== (tgtOpt.text || tgtOpt.option))
+                                ? tgtOpt.label : resultText;
+                            applyImageToButton(targetBtn, imageUrl, tgtDisplayLabel);
+                        }
                     }
                 }
 
@@ -15154,7 +15167,7 @@ VARIETY RULES:
                 const text = typeof option === 'object' ? (option.text || option.option) : option;
                 const keywords = (typeof option === 'object' && option.keywords) ? option.keywords : null;
                 const configuredImageUrl = (typeof option === 'object' && option.image_url) ? option.image_url : null;
-                
+
                 // On initial load: cache only for instant paint.
                 // Background pass: allow server validation so single-word local cache mismatches
                 // (e.g., tag hit beating subconcept exact) can self-correct.
@@ -15164,16 +15177,22 @@ VARIETY RULES:
                         ? Promise.resolve(configuredImageUrl)
                         : getSymbolImageForText(text, keywords, cacheOnly)
                 );
-                buttonMappings.push({ btn, text });
+                // For dynamic phrase buttons with a summary label, use the label (short summary)
+                // for the image footer instead of the full spoken phrase.
+                const optIsDynamic = typeof option === 'object' && option.button_type === 'dynamic';
+                const summaryLabel = optIsDynamic && !SummaryOff && option.label && option.label !== text
+                    ? option.label : null;
+                const displayLabel = summaryLabel || btn.dataset.label || text;
+                buttonMappings.push({ btn, text, displayLabel });
             }
-            
+
             // Wait for all images to load in parallel
             const imageUrls = await Promise.all(imagePromises);
-            
+
             // Apply images to buttons
             for (let i = 0; i < imageUrls.length; i++) {
                 if (imageUrls[i]) {
-                    applyImageToButton(buttonMappings[i].btn, imageUrls[i], buttonMappings[i].text);
+                    applyImageToButton(buttonMappings[i].btn, imageUrls[i], buttonMappings[i].displayLabel);
                     // Re-apply localized label for special buttons — translation may have resolved
                     // after the image fetch, so the footer text needs to be corrected.
                     if (buttonMappings[i].btn.dataset.specialButton) {
@@ -18246,7 +18265,9 @@ ${getTapLanguageDirective()}
             }
 
             const text = option.text || option.label || '';
-            const displayText = String(option.localized_text || text || '').trim();
+            // For dynamic buttons with a summary label, show the summary but speak the full phrase.
+            const hasSummaryLabel = isDynamic && option.summary && !SummaryOff && option.label && option.label !== option.text;
+            const displayText = String(option.localized_text || (hasSummaryLabel ? option.label : text) || '').trim();
             const hasExplicitSpeech = typeof option.speech_text === 'string' && option.speech_text.trim() !== '';
             const isNavigationButton = option.action_type === 'navigate' && !!option.target_board_id;
             const announcementText = hasExplicitSpeech ? option.speech_text : (isNavigationButton ? '' : text);
