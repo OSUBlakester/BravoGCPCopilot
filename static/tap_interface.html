@@ -6164,11 +6164,9 @@
                 const settings = await response.json();
                 console.log('Loaded settings:', settings);
                 
-                // Load Summary setting
-                // FORCE SummaryOff to false for Tap Interface to ensure buttons are readable
-                // The user prefers summaries on this interface regardless of global setting
-                SummaryOff = false; 
-                console.log('SummaryOff setting (FORCED FALSE for Tap):', SummaryOff);
+                // Load Summary setting — false = show short summary on dynamic phrase buttons
+                SummaryOff = settings?.showFullPhraseOnButtons === true;
+                console.log('SummaryOff setting:', SummaryOff);
 
                 // Load multilingual locale split (same pattern as games/grid)
                 tapTargetLocale = normalizeLocaleTag(String(settings?.userLanguage || 'en-US')) || 'en-US';
@@ -6721,7 +6719,7 @@
                     && btn.classList.contains('empty-state'));
             const allStaticBtns = [...buttons, ...emptyBtns];
 
-            if (gatSortAZ || gatPhrasesOnly) {
+            if (gatSortAZ) {
                 // Record original DOM order on first sort so we can restore it later
                 allStaticBtns.forEach((btn, i) => {
                     if (!btn.dataset.gatOriginalOrder) btn.dataset.gatOriginalOrder = String(i);
@@ -6731,15 +6729,7 @@
                 visible.sort((a, b) => {
                     const labelA = gatButtonLabel(a).toLowerCase();
                     const labelB = gatButtonLabel(b).toLowerCase();
-                    const isPhrasesA = isGatConversationalPhrase(labelA);
-                    const isPhrasesB = isGatConversationalPhrase(labelB);
-                    // Phrases first when gatPhrasesOnly is active
-                    if (gatPhrasesOnly && isPhrasesA !== isPhrasesB) {
-                        return isPhrasesA ? -1 : 1;
-                    }
-                    // A-Z within each group (or overall when only sort is active)
-                    if (gatSortAZ) return labelA.localeCompare(labelB);
-                    return 0;
+                    return labelA.localeCompare(labelB);
                 });
                 // Insert: sorted visible first, then hidden, then empty-state — all before anchor
                 const orderedAll = [...visible, ...hidden, ...emptyBtns];
@@ -7619,15 +7609,6 @@
                 .sort((a, b) => {
                     // Base sort by pool_index
                     const indexDiff = Number(a.pool_index) - Number(b.pool_index);
-                    // If GAT phrases-first is active, sort phrases before single words across the whole pool
-                    // so that every pagination page shows phrases first
-                    if (gatPhrasesOnly) {
-                        const aLabel = String(a.text || a.label || '').toLowerCase();
-                        const bLabel = String(b.text || b.label || '').toLowerCase();
-                        const aIsPhrase = isGatConversationalPhrase(aLabel);
-                        const bIsPhrase = isGatConversationalPhrase(bLabel);
-                        if (aIsPhrase !== bIsPhrase) return aIsPhrase ? -1 : 1;
-                    }
                     if (gatSortAZ) {
                         const aLabel = String(a.text || a.label || '').toLowerCase();
                         const bLabel = String(b.text || b.label || '').toLowerCase();
@@ -7886,15 +7867,18 @@
             }
             let dynamicWords = [];
             try {
-                if (activeCategory && isConfiguredHomeCategory(activeCategory) && !(activeCategory.words_prompt || activeCategory.llm_prompt)) {
+                if (activeCategory && isConfiguredHomeCategory(activeCategory) && !(activeCategory.words_prompt || activeCategory.llm_prompt) && !gatPhrasesOnly) {
                     // Home board should always use default general conversation-starter words
+                    // (skipped when Phrases mode is on so we get summaries alongside phrases)
                     if (currentSpeech) {
                         dynamicWords = await generateWordsBasedOnSpeechHistory(currentSpeech, llmRequestCount, llmExcludedWords);
                     } else {
                         dynamicWords = await generateDefaultHomeStarterWords(llmRequestCount, llmExcludedWords);
                     }
-                } else if (activeCategory && !shouldUseDefaultHomeStarterWords(activeCategory)) {
-                    // Use the board's specific category and LLM prompt
+                } else if (activeCategory && (!shouldUseDefaultHomeStarterWords(activeCategory) || gatPhrasesOnly)) {
+                    // Use the board's specific category and LLM prompt.
+                    // Also route through here when Phrases mode is on (even for the home board)
+                    // so the LLM generates summaries alongside each phrase.
                     const categoryName = activeCategory.prompt_category || activeCategory.label || 'general';
                     let wordsPrompt = activeCategory.words_prompt || activeCategory.llm_prompt || null;
 
@@ -7972,10 +7956,12 @@
                 for (let col = 0; col < cols; col++) {
                     const wordOpt = dynamicWords[idx++];
                     if (wordOpt && wordOpt.text) {
+                        const dynSummary = (wordOpt.summary && !SummaryOff) ? wordOpt.summary : null;
+                        if (gatPhrasesOnly) console.log(`[DynBtn] text="${wordOpt.text}" summary="${wordOpt.summary}" dynSummary="${dynSummary}" SummaryOff=${SummaryOff}`);
                         dynamicButtons.push({
                             id: `btn_hybrid_${r}_${col}_${ts_base}_${idx}`,
                             text: wordOpt.text,
-                            label: wordOpt.text,
+                            label: dynSummary || wordOpt.text,
                             row: r,
                             col: col,
                             speech_text: wordOpt.text,
@@ -7983,7 +7969,8 @@
                             after_selection: defaultButtonAction,
                             target_board_id: null,
                             image_url: wordOpt.image_url || null,
-                            button_type: 'dynamic'
+                            button_type: 'dynamic',
+                            ...(wordOpt.summary ? { summary: wordOpt.summary } : {})
                         });
                     }
                 }
@@ -14932,6 +14919,14 @@ VARIETY RULES:
                             }
                         }
                     }
+                    // Fire-and-forget: send full phrase texts to batch-search so the server
+                    // logs any phrases without dedicated phrase-level images to missing_images.
+                    // Use the exact-match endpoint so keyword fallbacks don't suppress logging.
+                    authenticatedFetch('/api/symbols/log-missing-phrases', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ phrases: missingEntries.map(e => e.text) })
+                    }).catch(() => {});
                 }
             }
             
@@ -15094,8 +15089,35 @@ VARIETY RULES:
                             if (window.customImageTermIndex && window.customImageTermIndex.has(nt)) return false;
                             return nt === String(resultText).toLowerCase().trim();
                         });
-                        if (targetBtn) applyImageToButton(targetBtn, imageUrl, resultText);
+                        if (targetBtn) {
+                            const tgtOptIdx = Number(targetBtn.dataset.optionIndex);
+                            const tgtOpt = (!Number.isNaN(tgtOptIdx) && tgtOptIdx >= 0 && tgtOptIdx < options.length) ? options[tgtOptIdx] : null;
+                            const tgtIsDynamic = tgtOpt && typeof tgtOpt === 'object' && tgtOpt.button_type === 'dynamic';
+                            const tgtDisplayLabel = (tgtIsDynamic && !SummaryOff && tgtOpt.label && tgtOpt.label !== (tgtOpt.text || tgtOpt.option))
+                                ? tgtOpt.label : resultText;
+                            applyImageToButton(targetBtn, imageUrl, tgtDisplayLabel);
+                        }
                     }
+                }
+
+                // Fire-and-forget: log multi-word phrases without dedicated images to missing_images.
+                // Phrases with keyword-matched images hit P3 cache and never reach the server,
+                // so we send them directly here using a raw fetch to avoid caching null results.
+                const phraseTextsToLog = [];
+                for (const btn of buttons) {
+                    if (btn.dataset.specialButton) continue;
+                    const optIdx = Number(btn.dataset.optionIndex);
+                    if (Number.isNaN(optIdx) || optIdx < 0 || optIdx >= options.length) continue;
+                    const opt = options[optIdx];
+                    const t = String(typeof opt === 'object' ? (opt.text || opt.option) : opt).trim();
+                    if (t && t.includes(' ')) phraseTextsToLog.push(t);
+                }
+                if (phraseTextsToLog.length > 0) {
+                    authenticatedFetch('/api/symbols/log-missing-phrases', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ phrases: phraseTextsToLog })
+                    }).catch(() => {});
                 }
             }
             
@@ -15126,7 +15148,7 @@ VARIETY RULES:
                 const text = typeof option === 'object' ? (option.text || option.option) : option;
                 const keywords = (typeof option === 'object' && option.keywords) ? option.keywords : null;
                 const configuredImageUrl = (typeof option === 'object' && option.image_url) ? option.image_url : null;
-                
+
                 // On initial load: cache only for instant paint.
                 // Background pass: allow server validation so single-word local cache mismatches
                 // (e.g., tag hit beating subconcept exact) can self-correct.
@@ -15136,16 +15158,22 @@ VARIETY RULES:
                         ? Promise.resolve(configuredImageUrl)
                         : getSymbolImageForText(text, keywords, cacheOnly)
                 );
-                buttonMappings.push({ btn, text });
+                // For dynamic phrase buttons with a summary label, use the label (short summary)
+                // for the image footer instead of the full spoken phrase.
+                const optIsDynamic = typeof option === 'object' && option.button_type === 'dynamic';
+                const summaryLabel = optIsDynamic && !SummaryOff && option.label && option.label !== text
+                    ? option.label : null;
+                const displayLabel = summaryLabel || btn.dataset.label || text;
+                buttonMappings.push({ btn, text, displayLabel });
             }
-            
+
             // Wait for all images to load in parallel
             const imageUrls = await Promise.all(imagePromises);
-            
+
             // Apply images to buttons
             for (let i = 0; i < imageUrls.length; i++) {
                 if (imageUrls[i]) {
-                    applyImageToButton(buttonMappings[i].btn, imageUrls[i], buttonMappings[i].text);
+                    applyImageToButton(buttonMappings[i].btn, imageUrls[i], buttonMappings[i].displayLabel);
                     // Re-apply localized label for special buttons — translation may have resolved
                     // after the image fetch, so the footer text needs to be corrected.
                     if (buttonMappings[i].btn.dataset.specialButton) {
@@ -16842,9 +16870,11 @@ ${getTapLanguageDirective()}
             
             // Use DocumentFragment for better performance (batch DOM updates)
             const fragment = document.createDocumentFragment();
-            
+
             // Fill up to LLMOptions AI options, then add Something Else as an extra slot
             const maxPhraseOptions = LLMOptions;
+            // Collect phrase speech texts for background missing_images logging.
+            const _phraseSpeechTextsForLog = [];
 
             // Iterate over AI options plus one extra slot for Something Else
             for (let i = 0; i < actualOptionsCount; i++) {
@@ -16915,6 +16945,7 @@ ${getTapLanguageDirective()}
                     
                     // Add Firestore image support (like gridpage) - skip for sight words and when deferring
                     if (!isSightWord && !deferImages) {
+                        if (speechText) _phraseSpeechTextsForLog.push(speechText);
                         console.log(`🔍 Attempting image load for phrase: "${speechText}"`);
                         const phraseKeywords = buildPhraseImageKeywords(
                             speechText,
@@ -17152,6 +17183,15 @@ ${getTapLanguageDirective()}
             
             // Batch append all buttons at once for better performance
             llmStaticOptions.appendChild(fragment);
+
+            // Fire-and-forget: use exact-match endpoint so keyword fallbacks don't suppress logging.
+            if (!deferImages && _phraseSpeechTextsForLog.length > 0) {
+                authenticatedFetch('/api/symbols/log-missing-phrases', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ phrases: _phraseSpeechTextsForLog })
+                }).catch(() => {});
+            }
         }
 
         // Check if word list contains UI-technical words that shouldn't be initial suggestions
@@ -18206,7 +18246,9 @@ ${getTapLanguageDirective()}
             }
 
             const text = option.text || option.label || '';
-            const displayText = String(option.localized_text || text || '').trim();
+            // For dynamic buttons with a summary label, show the summary but speak the full phrase.
+            const hasSummaryLabel = isDynamic && option.summary && !SummaryOff && option.label && option.label !== option.text;
+            const displayText = String(option.localized_text || (hasSummaryLabel ? option.label : text) || '').trim();
             const hasExplicitSpeech = typeof option.speech_text === 'string' && option.speech_text.trim() !== '';
             const isNavigationButton = option.action_type === 'navigate' && !!option.target_board_id;
             const announcementText = hasExplicitSpeech ? option.speech_text : (isNavigationButton ? '' : text);

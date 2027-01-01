@@ -1896,6 +1896,7 @@ DEFAULT_SETTINGS = {
     "fitzgeraldColorCodingEnabled": False,  # Modified Fitzgerald Key color coding for buttons and menus
     "showGridActionToolbar": False,  # Grid Action Toolbar (sort, filter, find) on the right of the grid
     "hidePictogramLabel": False,  # Hide text label below pictogram when an image is assigned
+    "showFullPhraseOnButtons": False,  # Show full spoken phrase on dynamic buttons instead of short summary
     "dynamicRowPosition": "bottom",  # Position of dynamic AI rows: "top" or "bottom"
     "gatPhrasesOnly": False,  # Grid Action Toolbar: global phrases-only filter persisted across sessions
 }
@@ -9101,6 +9102,7 @@ class SettingsModel(BaseModel):
     fitzgeraldColorCodingEnabled: Optional[bool] = Field(None, description="Enable Modified Fitzgerald Key color coding for all buttons and menus.")
     showGridActionToolbar: Optional[bool] = Field(None, description="Show the Grid Action Toolbar (sort, filter, find) on the right side of the grid.")
     hidePictogramLabel: Optional[bool] = Field(None, description="Hide text label below pictogram when an image is assigned to a button.")
+    showFullPhraseOnButtons: Optional[bool] = Field(None, description="Show full spoken phrase on dynamic phrase buttons instead of the short summary.")
     dynamicRowPosition: Optional[str] = Field(None, description="Position of dynamic AI rows: 'top' or 'bottom'.")
     gatPhrasesOnly: Optional[bool] = Field(None, description="Global phrases-only filter for Grid Action Toolbar, persisted across sessions.")
 
@@ -20844,6 +20846,7 @@ async def generate_category_words(
 Return ONLY a valid JSON array with exactly {llm_request_options} objects.
 Each object must have:
 - text: a complete spoken phrase (3-8 words, first-person perspective, ready to say aloud)
+- summary: a 3-5 word button label capturing the CORE TOPIC (not just the first words). If the phrase is 5 words or fewer, use the full text.
 - keywords: an array of 0-3 short image-search hints
 
 {task_framing}
@@ -20860,10 +20863,11 @@ Rules:
 - Use first-person perspective where natural ("I want to...", "Can we...", "Let's...")
 - Phrases should be ready to speak as a complete communication
 - No single words or two-word compound nouns
+- summary captures WHAT the phrase is about, not just its first words
 - No markdown or commentary{language_instruction}
 
 Example:
-[{{"text":"I want to go home","keywords":["home"]}},{{"text":"Can we do that again","keywords":["repeat"]}}]"""
+[{{"text":"I want to go home","summary":"Want to go home","keywords":["home"]}},{{"text":"Can we do that again","summary":"Do that again","keywords":["repeat"]}}]"""
 
             user_query_only = f"""{task_framing}
 Count={llm_request_options}
@@ -20873,7 +20877,7 @@ Exclude={exclude_words_text}
 {mood_context}
 {celebrations_context}
 {ai_override_prompt_block}
-Return only JSON array of objects with text (full phrase) and keywords."""
+Return only JSON array of objects with text (full phrase), summary (3-5 word label) and keywords."""
         else:
             full_prompt = f"""{vocab_instruction}
 Generate AAC word options.
@@ -21010,10 +21014,15 @@ Return only JSON array of objects with text and keywords."""
                     break
 
             seen_words.add(word_lower)
-            normalized_words.append({
+            word_obj: Dict[str, Any] = {
                 "text": word_text,
                 "keywords": normalized_keywords,
-            })
+            }
+            if request.prefer_phrases:
+                raw_summary = str(item.get("summary") or "").strip() if isinstance(item, dict) else ""
+                if raw_summary:
+                    word_obj["summary"] = raw_summary
+            normalized_words.append(word_obj)
             if len(normalized_words) >= llm_request_options:
                 break
 
@@ -26662,7 +26671,19 @@ async def batch_symbol_search(
             stale_keys = [k for k, v in _batch_search_cache.items() if v[1] <= now_ts2]
             for k in stale_keys:
                 del _batch_search_cache[k]
-        
+
+        # Log unresolved terms (from uncached_items only — cached misses are already logged).
+        # Fire-and-forget so the response isn't delayed.
+        unresolved = [item_rec["text"] for item_rec in uncached_items if not results.get(item_rec["text"])]
+        if unresolved:
+            async def _log_unresolved(terms):
+                for term in terms:
+                    try:
+                        await log_missing_image(term)
+                    except Exception:
+                        pass
+            asyncio.create_task(_log_unresolved(unresolved))
+
         logging.info(f"🔍 BATCH SEARCH: Completed - {len(results)} results ({len(cached_results)} from cache, {len(uncached_items)} from Firestore)")
         logging.info(f"🔍 BATCH SEARCH: Results summary: {list(results.keys())[:10]}")
         return JSONResponse(content={"results": results})
@@ -26673,6 +26694,39 @@ async def batch_symbol_search(
             status_code=500,
             content={"error": "Batch search failed", "details": str(e)}
         )
+
+
+@app.post("/api/symbols/log-missing-phrases")
+async def log_missing_phrases_endpoint(
+    request: Request,
+    current_ids: Annotated[Dict[str, str], Depends(get_current_account_and_user_ids)]
+):
+    """
+    Checks whether each submitted phrase has a dedicated exact-subconcept image in
+    aac_images and logs any that don't to the missing_images collection.
+    Uses exact-match only (no keyword expansion) so single-keyword fallbacks don't
+    suppress the log entry.  Returns 204 — callers fire-and-forget.
+    """
+    try:
+        data = await request.json()
+        phrases = [str(p).strip() for p in (data.get("phrases") or []) if str(p).strip()]
+        if not phrases:
+            return Response(status_code=204)
+
+        images_ref = firestore_db.collection("aac_images")
+        for phrase in phrases:
+            phrase_lower = phrase.lower()
+            # Exact subconcept lookup — no keyword splitting.
+            docs = await asyncio.to_thread(
+                lambda q=images_ref.where("subconcept", "==", phrase_lower).limit(1): list(q.stream())
+            )
+            if not docs:
+                asyncio.create_task(log_missing_image(phrase))
+
+        return Response(status_code=204)
+    except Exception as e:
+        logging.error(f"Error in log_missing_phrases: {e}")
+        return Response(status_code=204)
 
 
 @app.get("/api/symbols/library-download")

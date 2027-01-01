@@ -244,6 +244,15 @@
                             <label class="tog"><input type="checkbox" id="ts-hidePictogramLabel"><span class="tog-slider"></span></label>
                         </div>
                     </div>
+                    <div class="srow">
+                        <div class="srow-meta">
+                            <span class="srow-label">Show Full Phrase on Buttons</span>
+                            <span class="srow-desc">When Phrases mode is active, show the full spoken phrase on the button label instead of the short summary.</span>
+                        </div>
+                        <div class="srow-ctrl">
+                            <label class="tog"><input type="checkbox" id="ts-showFullPhraseOnButtons"><span class="tog-slider"></span></label>
+                        </div>
+                    </div>
                 </div>
                 <div class="sgroup">
                     <div class="sgroup-header"><i class="fas fa-th-large"></i> Grid Action Toolbar</div>
@@ -5302,6 +5311,7 @@
                 if (el('ts-disableTapPictograms')) el('ts-disableTapPictograms').checked = s.disableTapPictograms || false;
                 if (el('ts-showGridActionToolbar')) el('ts-showGridActionToolbar').checked = s.showGridActionToolbar || false;
                 if (el('ts-hidePictogramLabel')) el('ts-hidePictogramLabel').checked = s.hidePictogramLabel || false;
+                if (el('ts-showFullPhraseOnButtons')) el('ts-showFullPhraseOnButtons').checked = s.showFullPhraseOnButtons || false;
                 if (el('ts-dynamicRowPosition')) el('ts-dynamicRowPosition').value = s.dynamicRowPosition || 'bottom';
                 const fitzEnabled = s.fitzgeraldColorCodingEnabled || false;
                 if (el('ts-fitzgeraldColorCodingEnabled')) el('ts-fitzgeraldColorCodingEnabled').checked = fitzEnabled;
@@ -5360,6 +5370,7 @@
                 const fitzgeraldColorCodingEnabled = el('ts-fitzgeraldColorCodingEnabled')?.checked || false;
                 const showGridActionToolbar       = el('ts-showGridActionToolbar')?.checked || false;
                 const hidePictogramLabel          = el('ts-hidePictogramLabel')?.checked || false;
+                const showFullPhraseOnButtons     = el('ts-showFullPhraseOnButtons')?.checked || false;
                 const dynamicRowPosition          = el('ts-dynamicRowPosition')?.value || 'bottom';
                 try {
                     saveBtn.disabled = true;
@@ -5369,7 +5380,7 @@
                     const resp = await fetch('/api/settings', {
                         method: 'POST',
                         headers: getAuthHeaders(),
-                        body: JSON.stringify({ gridColumns: newGridColumns, tapWordsRows: newTapWordsRows, tapDynamicRows: newTapDynamicRows, useHybridPages: newUseHybridPages, enableSightWords, sightWordGradeLevel, disableTapPictograms, actionButtonConfig, gatButtonConfig, fitzgeraldColorCodingEnabled, showGridActionToolbar, hidePictogramLabel, dynamicRowPosition }),
+                        body: JSON.stringify({ gridColumns: newGridColumns, tapWordsRows: newTapWordsRows, tapDynamicRows: newTapDynamicRows, useHybridPages: newUseHybridPages, enableSightWords, sightWordGradeLevel, disableTapPictograms, actionButtonConfig, gatButtonConfig, fitzgeraldColorCodingEnabled, showGridActionToolbar, hidePictogramLabel, showFullPhraseOnButtons, dynamicRowPosition }),
                     });
                     if (resp.ok) {
                         // Update module-level grid variables
