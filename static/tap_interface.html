@@ -6719,7 +6719,7 @@
                     && btn.classList.contains('empty-state'));
             const allStaticBtns = [...buttons, ...emptyBtns];
 
-            if (gatSortAZ || gatPhrasesOnly) {
+            if (gatSortAZ) {
                 // Record original DOM order on first sort so we can restore it later
                 allStaticBtns.forEach((btn, i) => {
                     if (!btn.dataset.gatOriginalOrder) btn.dataset.gatOriginalOrder = String(i);
@@ -6729,15 +6729,7 @@
                 visible.sort((a, b) => {
                     const labelA = gatButtonLabel(a).toLowerCase();
                     const labelB = gatButtonLabel(b).toLowerCase();
-                    const isPhrasesA = isGatConversationalPhrase(labelA);
-                    const isPhrasesB = isGatConversationalPhrase(labelB);
-                    // Phrases first when gatPhrasesOnly is active
-                    if (gatPhrasesOnly && isPhrasesA !== isPhrasesB) {
-                        return isPhrasesA ? -1 : 1;
-                    }
-                    // A-Z within each group (or overall when only sort is active)
-                    if (gatSortAZ) return labelA.localeCompare(labelB);
-                    return 0;
+                    return labelA.localeCompare(labelB);
                 });
                 // Insert: sorted visible first, then hidden, then empty-state — all before anchor
                 const orderedAll = [...visible, ...hidden, ...emptyBtns];
@@ -7617,15 +7609,6 @@
                 .sort((a, b) => {
                     // Base sort by pool_index
                     const indexDiff = Number(a.pool_index) - Number(b.pool_index);
-                    // If GAT phrases-first is active, sort phrases before single words across the whole pool
-                    // so that every pagination page shows phrases first
-                    if (gatPhrasesOnly) {
-                        const aLabel = String(a.text || a.label || '').toLowerCase();
-                        const bLabel = String(b.text || b.label || '').toLowerCase();
-                        const aIsPhrase = isGatConversationalPhrase(aLabel);
-                        const bIsPhrase = isGatConversationalPhrase(bLabel);
-                        if (aIsPhrase !== bIsPhrase) return aIsPhrase ? -1 : 1;
-                    }
                     if (gatSortAZ) {
                         const aLabel = String(a.text || a.label || '').toLowerCase();
                         const bLabel = String(b.text || b.label || '').toLowerCase();
