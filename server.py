@@ -1896,6 +1896,7 @@ DEFAULT_SETTINGS = {
     "fitzgeraldColorCodingEnabled": False,  # Modified Fitzgerald Key color coding for buttons and menus
     "showGridActionToolbar": False,  # Grid Action Toolbar (sort, filter, find) on the right of the grid
     "hidePictogramLabel": False,  # Hide text label below pictogram when an image is assigned
+    "showFullPhraseOnButtons": False,  # Show full spoken phrase on dynamic buttons instead of short summary
     "dynamicRowPosition": "bottom",  # Position of dynamic AI rows: "top" or "bottom"
     "gatPhrasesOnly": False,  # Grid Action Toolbar: global phrases-only filter persisted across sessions
 }
@@ -9101,6 +9102,7 @@ class SettingsModel(BaseModel):
     fitzgeraldColorCodingEnabled: Optional[bool] = Field(None, description="Enable Modified Fitzgerald Key color coding for all buttons and menus.")
     showGridActionToolbar: Optional[bool] = Field(None, description="Show the Grid Action Toolbar (sort, filter, find) on the right side of the grid.")
     hidePictogramLabel: Optional[bool] = Field(None, description="Hide text label below pictogram when an image is assigned to a button.")
+    showFullPhraseOnButtons: Optional[bool] = Field(None, description="Show full spoken phrase on dynamic phrase buttons instead of the short summary.")
     dynamicRowPosition: Optional[str] = Field(None, description="Position of dynamic AI rows: 'top' or 'bottom'.")
     gatPhrasesOnly: Optional[bool] = Field(None, description="Global phrases-only filter for Grid Action Toolbar, persisted across sessions.")
 
@@ -20844,6 +20846,7 @@ async def generate_category_words(
 Return ONLY a valid JSON array with exactly {llm_request_options} objects.
 Each object must have:
 - text: a complete spoken phrase (3-8 words, first-person perspective, ready to say aloud)
+- summary: a 3-5 word button label capturing the CORE TOPIC (not just the first words). If the phrase is 5 words or fewer, use the full text.
 - keywords: an array of 0-3 short image-search hints
 
 {task_framing}
@@ -20860,10 +20863,11 @@ Rules:
 - Use first-person perspective where natural ("I want to...", "Can we...", "Let's...")
 - Phrases should be ready to speak as a complete communication
 - No single words or two-word compound nouns
+- summary captures WHAT the phrase is about, not just its first words
 - No markdown or commentary{language_instruction}
 
 Example:
-[{{"text":"I want to go home","keywords":["home"]}},{{"text":"Can we do that again","keywords":["repeat"]}}]"""
+[{{"text":"I want to go home","summary":"Want to go home","keywords":["home"]}},{{"text":"Can we do that again","summary":"Do that again","keywords":["repeat"]}}]"""
 
             user_query_only = f"""{task_framing}
 Count={llm_request_options}
@@ -20873,7 +20877,7 @@ Exclude={exclude_words_text}
 {mood_context}
 {celebrations_context}
 {ai_override_prompt_block}
-Return only JSON array of objects with text (full phrase) and keywords."""
+Return only JSON array of objects with text (full phrase), summary (3-5 word label) and keywords."""
         else:
             full_prompt = f"""{vocab_instruction}
 Generate AAC word options.
@@ -21010,10 +21014,15 @@ Return only JSON array of objects with text and keywords."""
                     break
 
             seen_words.add(word_lower)
-            normalized_words.append({
+            word_obj: Dict[str, Any] = {
                 "text": word_text,
                 "keywords": normalized_keywords,
-            })
+            }
+            if request.prefer_phrases:
+                raw_summary = str(item.get("summary") or "").strip() if isinstance(item, dict) else ""
+                if raw_summary:
+                    word_obj["summary"] = raw_summary
+            normalized_words.append(word_obj)
             if len(normalized_words) >= llm_request_options:
                 break
 

@@ -6164,11 +6164,9 @@
                 const settings = await response.json();
                 console.log('Loaded settings:', settings);
                 
-                // Load Summary setting
-                // FORCE SummaryOff to false for Tap Interface to ensure buttons are readable
-                // The user prefers summaries on this interface regardless of global setting
-                SummaryOff = false; 
-                console.log('SummaryOff setting (FORCED FALSE for Tap):', SummaryOff);
+                // Load Summary setting — false = show short summary on dynamic phrase buttons
+                SummaryOff = settings?.showFullPhraseOnButtons === true;
+                console.log('SummaryOff setting:', SummaryOff);
 
                 // Load multilingual locale split (same pattern as games/grid)
                 tapTargetLocale = normalizeLocaleTag(String(settings?.userLanguage || 'en-US')) || 'en-US';
