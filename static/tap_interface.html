@@ -7355,7 +7355,9 @@
                     // Get current mood for context
                     const currentMood = getCurrentMood ? getCurrentMood() : null;
                     const today = new Date().toISOString().slice(0, 10);
-                    const dynCacheKey = `${category}|${!!gatPhrasesOnly}|${today}|${wordsPrompt || ''}|${getEffectiveTapWordLocale()}|${currentVocabularyLevel}`;
+                    const excKey = mergedExclusions.length ? mergedExclusions.slice().sort().join(',') : '';
+                    const bsKey = buildSpaceContent !== undefined ? (buildSpaceContent || '') : (buildSpace?.value || '');
+                    const dynCacheKey = `${category}|${!!gatPhrasesOnly}|${today}|${wordsPrompt || ''}|${getEffectiveTapWordLocale()}|${currentVocabularyLevel}|${bsKey}|${excKey}`;
                     const dynCached = _dynamicOptionsCache.get(dynCacheKey);
                     if (dynCached && (Date.now() - dynCached.ts) < DYNAMIC_OPTIONS_CACHE_TTL_MS) {
                         console.log(`⚡ Dynamic options cache hit for "${category}" (phrases=${!!gatPhrasesOnly})`);
@@ -7389,14 +7391,25 @@
                         const data = await response.json();
                         console.log('🟢 Category words exclusion response:', data);
                         // Clean any numbered list items from the response
+                        // For phrases mode with build space content, strip the already-said prefix
+                        const alreadySaid = (bsKey || '').trim().toLowerCase();
                         const cleanedWords = (data.words || []).map(word => {
-                            const cleaned = cleanNumberedListItem(word);
-                            if (cleaned !== word) {
-                                console.log(`🧹 Cleaned numbered item: "${word}" -> "${cleaned}"`);
+                            let cleaned = cleanNumberedListItem(word);
+                            if (gatPhrasesOnly && alreadySaid && typeof cleaned === 'string') {
+                                const lc = cleaned.toLowerCase();
+                                if (lc.startsWith(alreadySaid + ' ') || lc.startsWith(alreadySaid + ',')) {
+                                    const stripped = cleaned.slice(alreadySaid.length).replace(/^[,\s]+/, '');
+                                    if (stripped.trim().split(/\s+/).length >= 2) {
+                                        cleaned = stripped.charAt(0).toUpperCase() + stripped.slice(1);
+                                    }
+                                }
                             }
                             return cleaned;
                         });
-                        _dynamicOptionsCache.set(dynCacheKey, { words: cleanedWords, ts: Date.now() });
+                        // Only cache if no exclusions — exclusion sets change per More Options click
+                        if (!excKey) {
+                            _dynamicOptionsCache.set(dynCacheKey, { words: cleanedWords, ts: Date.now() });
+                        }
                         return cleanedWords;
                     }
                 }
