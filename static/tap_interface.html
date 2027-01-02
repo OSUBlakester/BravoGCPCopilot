@@ -2079,6 +2079,7 @@
 
         // User Settings (loaded from server)
         let SummaryOff = false; // Default summary state
+        let currentVocabularyLevel = 'functional'; // Vocabulary level from admin settings
         let enablePictograms = true; // Controlled by disableTapPictograms for Tap Interface
         let disableTapPictograms = false; // When true, Tap Interface is text-only (no images, no sight-word formatting)
         let hidePictogramLabel = false; // When true, hide text label below buttons that have an image
@@ -6171,6 +6172,7 @@
                 
                 // Load Summary setting — false = show short summary on dynamic phrase buttons
                 SummaryOff = settings?.showFullPhraseOnButtons === true;
+                currentVocabularyLevel = settings?.vocabularyLevel || 'functional';
                 console.log('SummaryOff setting:', SummaryOff);
 
                 // Load multilingual locale split (same pattern as games/grid)
@@ -7353,7 +7355,7 @@
                     // Get current mood for context
                     const currentMood = getCurrentMood ? getCurrentMood() : null;
                     const today = new Date().toISOString().slice(0, 10);
-                    const dynCacheKey = `${category}|${!!gatPhrasesOnly}|${today}|${wordsPrompt || ''}|${getEffectiveTapWordLocale()}`;
+                    const dynCacheKey = `${category}|${!!gatPhrasesOnly}|${today}|${wordsPrompt || ''}|${getEffectiveTapWordLocale()}|${currentVocabularyLevel}`;
                     const dynCached = _dynamicOptionsCache.get(dynCacheKey);
                     if (dynCached && (Date.now() - dynCached.ts) < DYNAMIC_OPTIONS_CACHE_TTL_MS) {
                         console.log(`⚡ Dynamic options cache hit for "${category}" (phrases=${!!gatPhrasesOnly})`);
