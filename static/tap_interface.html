@@ -4933,6 +4933,11 @@
 
         // ============ CACHE MANAGEMENT ============
         const CACHE_DURATION = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
+
+        // In-memory session cache for LLM-generated dynamic options (phrases + words).
+        // Keyed by category|prefer_phrases|date|prompt so repeated navigation reuses results instantly.
+        const _dynamicOptionsCache = new Map(); // key -> { words: [...], ts: number }
+        const DYNAMIC_OPTIONS_CACHE_TTL_MS = 8 * 60 * 1000; // 8 minutes
         const CACHE_KEYS = {
             get INITIAL_PHRASES() { return `tap_initial_phrases_${tapTargetLocale || 'en-US'}`; },
             get INITIAL_WORDS() { return `tap_initial_words_${getEffectiveTapWordLocale()}`; }
@@ -6511,6 +6516,8 @@
                 phrasesBtn.addEventListener('click', async () => {
                     gatPhrasesOnly = !gatPhrasesOnly;
                     phrasesBtn.dataset.active = String(gatPhrasesOnly);
+                    // Clear dynamic options cache so the new mode fetches fresh results
+                    _dynamicOptionsCache.clear();
                     // Persist to profile settings
                     authenticatedFetch('/api/settings', {
                         method: 'POST',
@@ -7345,6 +7352,13 @@
                 if (category && category !== 'general') {
                     // Get current mood for context
                     const currentMood = getCurrentMood ? getCurrentMood() : null;
+                    const today = new Date().toISOString().slice(0, 10);
+                    const dynCacheKey = `${category}|${!!gatPhrasesOnly}|${today}|${wordsPrompt || ''}|${getEffectiveTapWordLocale()}`;
+                    const dynCached = _dynamicOptionsCache.get(dynCacheKey);
+                    if (dynCached && (Date.now() - dynCached.ts) < DYNAMIC_OPTIONS_CACHE_TTL_MS) {
+                        console.log(`⚡ Dynamic options cache hit for "${category}" (phrases=${!!gatPhrasesOnly})`);
+                        return dynCached.words;
+                    }
 
                     // Use category-words endpoint with exclusion
                     const requestBody = {
@@ -7360,15 +7374,15 @@
                         is_llm_generated: false,
                         prefer_phrases: !!gatPhrasesOnly
                     };
-                    
+
                     console.log('🟡 Sending exclusion request to /api/freestyle/category-words:', requestBody);
-                    
+
                     const response = await authenticatedFetch('/api/freestyle/category-words', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(requestBody)
                     });
-                    
+
                     if (response.ok) {
                         const data = await response.json();
                         console.log('🟢 Category words exclusion response:', data);
@@ -7380,6 +7394,7 @@
                             }
                             return cleaned;
                         });
+                        _dynamicOptionsCache.set(dynCacheKey, { words: cleanedWords, ts: Date.now() });
                         return cleanedWords;
                     }
                 }

@@ -4870,6 +4870,32 @@ async def _generate_gemini_content_with_fallback(prompt_text: str, generation_co
         raise HTTPException(status_code=500, detail=f"LLM generation failed: {e_other_primary}")
 
 
+def _compute_phrase_summary(phrase: str) -> str:
+    """Derive a short button label from a conversational phrase without LLM."""
+    import re as _re
+    text = str(phrase or "").strip().rstrip(".?!")
+    words = text.split()
+    if len(words) <= 5:
+        return text
+    lower = text.lower()
+    # Strip common AAC first-person filler from the start
+    for pat in [
+        r"^i\s+am\s+feeling\s+", r"^i\s+am\s+", r"^i\s+want\s+to\s+", r"^i\s+need\s+to\s+",
+        r"^i\s+would\s+like\s+to\s+", r"^i\s+would\s+like\s+", r"^i\s+feel\s+", r"^i\s+",
+        r"^can\s+we\s+", r"^can\s+you\s+", r"^could\s+we\s+", r"^let\s*'?s\s+",
+        r"^we\s+can\s+", r"^do\s+you\s+want\s+to\s+",
+    ]:
+        m = _re.match(pat, lower)
+        if m:
+            remaining = text[m.end():]
+            rem_words = remaining.split()
+            if len(rem_words) >= 2:
+                result = " ".join(rem_words[:5])
+                return result[0].upper() + result[1:] if result else text
+            break
+    return " ".join(words[:5])
+
+
 async def _generate_fast_category_words_content(prompt_text: str, account_id: str = "unknown", aac_user_id: str = "unknown") -> str:
     global _gemini_client, _fast_words_model_name, _primary_model_name
 
@@ -20842,12 +20868,11 @@ async def generate_category_words(
         }
 
         if request.prefer_phrases:
-            full_prompt = f"""Generate complete conversational phrases for an AAC user.
-Return ONLY a valid JSON array with exactly {llm_request_options} objects.
-Each object must have:
-- text: a complete spoken phrase (3-8 words, first-person perspective, ready to say aloud)
-- summary: a 3-5 word button label capturing the CORE TOPIC (not just the first words). If the phrase is 5 words or fewer, use the full text.
-- keywords: an array of 0-3 short image-search hints
+            # Simplified phrases prompt — LLM returns only phrase strings, no summary/keywords.
+            # Summaries are computed server-side (_compute_phrase_summary), reducing LLM output
+            # by ~60% vs the old text+summary+keywords format.
+            full_prompt = f"""Generate {llm_request_options} complete conversational phrases for an AAC user.
+Return ONLY a valid JSON array of exactly {llm_request_options} strings. Each element is a ready-to-speak phrase (3-8 words).
 
 {task_framing}
 User context: {user_context}
@@ -20859,15 +20884,11 @@ Exclude: {exclude_words_text}
 {celebrations_context}
 {ai_override_prompt_block}
 Rules:
-- Every option MUST be a complete spoken phrase (at least 3 words)
-- Use first-person perspective where natural ("I want to...", "Can we...", "Let's...")
-- Phrases should be ready to speak as a complete communication
-- No single words or two-word compound nouns
-- summary captures WHAT the phrase is about, not just its first words
-- No markdown or commentary{language_instruction}
+- First-person where natural ("I want...", "Can we...", "Let's...")
+- Every item must be at least 3 words
+- No markdown, no commentary{language_instruction}
 
-Example:
-[{{"text":"I want to go home","summary":"Want to go home","keywords":["home"]}},{{"text":"Can we do that again","summary":"Do that again","keywords":["repeat"]}}]"""
+Example: ["I want to go home","Can we do that again","I need a break now"]"""
 
             user_query_only = f"""{task_framing}
 Count={llm_request_options}
@@ -20877,7 +20898,15 @@ Exclude={exclude_words_text}
 {mood_context}
 {celebrations_context}
 {ai_override_prompt_block}
-Return only JSON array of objects with text (full phrase), summary (3-5 word label) and keywords."""
+Return only JSON array of phrase strings (3-8 words each)."""
+
+            # Phrases output is only strings — much smaller than text+summary+keywords objects
+            estimated_max_output_tokens = min(512, max(200, llm_request_options * 20 + 80))
+            generation_config = {
+                "response_mime_type": "application/json",
+                "temperature": 0.5,
+                "max_output_tokens": estimated_max_output_tokens,
+            }
         else:
             full_prompt = f"""{vocab_instruction}
 Generate AAC word options.
@@ -20992,7 +21021,8 @@ Return only JSON array of objects with text and keywords."""
             word_text = re.sub(r'^\d+\.?\s*', '', word_text).strip().strip('"').strip("'")
             word_lower = word_text.lower()
             max_words = 10 if request.prefer_phrases else 3
-            if not word_text or len(word_text.split()) > max_words or word_lower in excluded_words or word_lower in seen_words:
+            min_words = 3 if request.prefer_phrases else 1
+            if not word_text or len(word_text.split()) > max_words or len(word_text.split()) < min_words or word_lower in excluded_words or word_lower in seen_words:
                 continue
             # Reject non-word JSON fragments (for example "[", "{", "text:").
             if re.fullmatch(r'[\[\]\{\}:,]+', word_text):
@@ -21018,10 +21048,6 @@ Return only JSON array of objects with text and keywords."""
                 "text": word_text,
                 "keywords": normalized_keywords,
             }
-            if request.prefer_phrases:
-                raw_summary = str(item.get("summary") or "").strip() if isinstance(item, dict) else ""
-                if raw_summary:
-                    word_obj["summary"] = raw_summary
             normalized_words.append(word_obj)
             if len(normalized_words) >= llm_request_options:
                 break
@@ -21030,6 +21056,12 @@ Return only JSON array of objects with text and keywords."""
             logging.info(
                 f"Category '{request.category}' - LLM returned {len(normalized_words)} words (requested {llm_request_options}), returning as-is without fallback padding"
             )
+
+        # For phrases mode: attach server-computed summaries (no LLM round-trip needed).
+        if request.prefer_phrases:
+            for w in normalized_words:
+                if not w.get("summary"):
+                    w["summary"] = _compute_phrase_summary(w["text"])
 
         filtered_words = enforce_ai_option_overrides(normalized_words, ai_option_overrides, len(normalized_words))
         final_words = filtered_words[:freestyle_options]
