@@ -20878,12 +20878,24 @@ async def generate_category_words(
             # Summaries are computed server-side (_compute_phrase_summary), reducing LLM output
             # by ~60% vs the old text+summary+keywords format.
             if build_space_text:
-                phrase_task_desc = (
-                    f"Generate {llm_request_options} natural AAC options that continue after \"{build_space_text}\".\n"
-                    f"Each item is the most natural next word or phrase — a single word is correct when natural (e.g. after \"want to drink\": \"juice\", \"water\").\n"
-                    f"Only use longer phrases when they are genuinely more natural than a single word."
-                )
-                phrase_example = f'Example (after "{build_space_text}"): ["juice","water","a snack","some tea","milk"]'
+                already_said_words = len(build_space_text.split())
+                if already_said_words >= 3:
+                    # Long starter — single words are natural completions
+                    phrase_task_desc = (
+                        f"Generate {llm_request_options} natural AAC options that continue after \"{build_space_text}\".\n"
+                        f"Each item is the most natural next word or phrase — a single word is correct when natural (e.g. after \"want to drink\": \"juice\", \"water\").\n"
+                        f"Only use longer phrases when they are genuinely more natural than a single word."
+                    )
+                    phrase_example = f'Example (after "{build_space_text}"): ["juice","water","a snack","some tea","milk"]'
+                else:
+                    # Short starter (1-2 words) — generate 2-6 word completions, not bare single words
+                    phrase_task_desc = (
+                        f"Generate {llm_request_options} natural AAC options that continue after \"{build_space_text}\".\n"
+                        f"Each item should be 2-6 words that naturally follow \"{build_space_text}\" "
+                        f"(e.g. after \"want\": \"to go home\", \"a drink\", \"to watch TV\").\n"
+                        f"Avoid bare single-word options — completions should be meaningful phrases."
+                    )
+                    phrase_example = f'Example (after "{build_space_text}"): ["to go home","a drink","to watch TV","to eat","some music","to rest"]'
                 phrases_task_framing = task_framing
             else:
                 phrase_task_desc = (
@@ -21052,7 +21064,14 @@ Return only JSON array of objects with text and keywords."""
             word_text = re.sub(r'^\d+\.?\s*', '', word_text).strip().strip('"').strip("'")
             word_lower = word_text.lower()
             max_words = 10 if request.prefer_phrases else 3
-            min_words = 1
+            # For phrases mode with a short starter (1-2 words), require 2+ word completions
+            # so the LLM can't ignore the instruction and fall back to single words
+            phrases_short_starter = (
+                request.prefer_phrases
+                and build_space_text
+                and len(build_space_text.split()) <= 2
+            )
+            min_words = 2 if phrases_short_starter else 1
             if not word_text or len(word_text.split()) > max_words or len(word_text.split()) < min_words or word_lower in excluded_words or word_lower in seen_words:
                 continue
             # Reject non-word JSON fragments (for example "[", "{", "text:").
