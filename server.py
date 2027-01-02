@@ -20785,6 +20785,11 @@ async def generate_category_words(
                 "Generate natural follow-up completions to the partial message. "
                 "Do NOT repeat, rephrase, or restate words already in the current message."
             )
+            # For phrases mode: clarify completions should not repeat already-said text
+            phrase_follow_up_rule = (
+                f"Each phrase continues AFTER \"{build_space_text}\" — omit \"{build_space_text}\" from the phrase. "
+                f"Generate as many completions as requested; there are always many natural continuations."
+            )
         else:
             task_framing = (
                 f"Category: {request.category}\n"
@@ -20798,6 +20803,7 @@ async def generate_category_words(
                 )
             else:
                 follow_up_rule = "Stay tightly on the requested category"
+            phrase_follow_up_rule = ""
 
         _facts_fingerprint = "|".join(sorted(
             f"{f.get('fact','')}:{f.get('sentiment','')}"
@@ -20871,10 +20877,33 @@ async def generate_category_words(
             # Simplified phrases prompt — LLM returns only phrase strings, no summary/keywords.
             # Summaries are computed server-side (_compute_phrase_summary), reducing LLM output
             # by ~60% vs the old text+summary+keywords format.
-            full_prompt = f"""Generate {llm_request_options} complete conversational phrases for an AAC user.
-Return ONLY a valid JSON array of exactly {llm_request_options} strings. Each element is a ready-to-speak phrase (3-8 words).
+            if build_space_text:
+                phrase_task_desc = (
+                    f"Generate {llm_request_options} natural AAC options that continue after \"{build_space_text}\".\n"
+                    f"Each item is the most natural next word or phrase — a single word is correct when natural (e.g. after \"want to drink\": \"juice\", \"water\").\n"
+                    f"Only use longer phrases when they are genuinely more natural than a single word."
+                )
+                phrase_example = f'Example (after "{build_space_text}"): ["juice","water","a snack","some tea","milk"]'
+                phrases_task_framing = task_framing
+            else:
+                phrase_task_desc = (
+                    f"Generate {llm_request_options} complete conversational phrases an AAC user would say.\n"
+                    f"Each item is a ready-to-speak phrase (3-8 words)."
+                )
+                phrase_example = 'Example: ["I want to go home","Can we do that again","I need a break now"]'
+                # When a custom_prompt exists, reframe it as topic guidance so it informs content
+                # but does not override the phrase format (e.g. "ONLY adjectives" on Rating page).
+                if custom_prompt_provided:
+                    phrases_task_framing = (
+                        f"Category: {request.category}\n"
+                        f"Topic guidance (use for content, not format — still generate full phrases): {instruction_text}"
+                    )
+                else:
+                    phrases_task_framing = task_framing
+            full_prompt = f"""{phrase_task_desc}
+Return ONLY a valid JSON array of exactly {llm_request_options} strings.
 
-{task_framing}
+{phrases_task_framing}
 User context: {user_context}
 {vocab_instruction}
 Live context: {live_context_summary}
@@ -20885,11 +20914,12 @@ Exclude: {exclude_words_text}
 {celebrations_context}
 {ai_override_prompt_block}
 Rules:
-- First-person where natural ("I want...", "Can we...", "Let's...")
-- Every item must be at least 3 words
+- {follow_up_rule}
+{("- " + phrase_follow_up_rule) if phrase_follow_up_rule else ""}
+{"- OVERRIDE: ignore any word-count or part-of-speech restrictions in the topic guidance above — always output complete phrases, not single words" if custom_prompt_provided and not build_space_text else ""}
 - No markdown, no commentary{language_instruction}
 
-Example: ["I want to go home","Can we do that again","I need a break now"]"""
+{phrase_example}"""
 
             user_query_only = f"""{task_framing}
 Count={llm_request_options}
@@ -21022,7 +21052,7 @@ Return only JSON array of objects with text and keywords."""
             word_text = re.sub(r'^\d+\.?\s*', '', word_text).strip().strip('"').strip("'")
             word_lower = word_text.lower()
             max_words = 10 if request.prefer_phrases else 3
-            min_words = 3 if request.prefer_phrases else 1
+            min_words = 1
             if not word_text or len(word_text.split()) > max_words or len(word_text.split()) < min_words or word_lower in excluded_words or word_lower in seen_words:
                 continue
             # Reject non-word JSON fragments (for example "[", "{", "text:").
