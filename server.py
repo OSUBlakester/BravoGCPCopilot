@@ -20876,6 +20876,7 @@ Return ONLY a valid JSON array of exactly {llm_request_options} strings. Each el
 
 {task_framing}
 User context: {user_context}
+{vocab_instruction}
 Live context: {live_context_summary}
 Navigation context: {navigation_context or 'none'}
 Exclude: {exclude_words_text}
